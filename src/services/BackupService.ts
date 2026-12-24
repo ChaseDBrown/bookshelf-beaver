@@ -11,8 +11,30 @@ import {
   type SafetySnapshotSummary,
 } from '../domain/backup';
 import { CollectionService, type CollectionState } from './CollectionService';
-import { GoogleDriveService } from './GoogleDriveService';
+import { DriveAuthExpiredError, GoogleDriveService } from './GoogleDriveService';
 import { SAFETY_SNAPSHOTS_STORE, reqToPromise, txComplete, withDb } from './idb';
+
+export class BackupDriveAuthExpiredError extends Error {
+  constructor(message = 'Your Google Drive session expired. Please reconnect to continue.') {
+    super(message);
+    this.name = 'BackupDriveAuthExpiredError';
+  }
+}
+
+export function isDriveAuthExpiredError(error: unknown): error is BackupDriveAuthExpiredError {
+  return error instanceof BackupDriveAuthExpiredError;
+}
+
+async function withDriveAuth<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof DriveAuthExpiredError) {
+      throw new BackupDriveAuthExpiredError(err.message);
+    }
+    throw err;
+  }
+}
 
 export type {
   BackupCounts,
@@ -190,6 +212,20 @@ async function readLatestSafetySnapshotRecord(): Promise<SafetySnapshotRecord | 
   });
 }
 
+async function restoreValidatedBackup(
+  loadAndValidate: () => Promise<{ document: BackupDocument; preview: BackupPreview }>,
+): Promise<RestoreResult> {
+  const { document, preview } = await loadAndValidate();
+  const current = await CollectionService.loadAll();
+  const safetySnapshot = await saveLatestSafetySnapshot(current);
+  const collection = await CollectionService.replaceCollection(document.collection);
+  return {
+    collection,
+    counts: preview.counts,
+    safetySnapshot,
+  };
+}
+
 export const BackupService = {
   async downloadLocalBackup(): Promise<{ blob: Blob; filename: string }> {
     const collection = await CollectionService.loadAll();
@@ -208,15 +244,7 @@ export const BackupService = {
   },
 
   async restoreLocalBackup(file: File): Promise<RestoreResult> {
-    const { document, preview } = await readAndValidateBackupFile(file);
-    const current = await CollectionService.loadAll();
-    const safetySnapshot = await saveLatestSafetySnapshot(current);
-    const collection = await CollectionService.replaceCollection(document.collection);
-    return {
-      collection,
-      counts: preview.counts,
-      safetySnapshot,
-    };
+    return restoreValidatedBackup(() => readAndValidateBackupFile(file));
   },
 
   async getLatestSafetySnapshot(): Promise<SafetySnapshotSummary | null> {
@@ -262,7 +290,7 @@ export const BackupService = {
   },
 
   async connectDrive(): Promise<GoogleDriveStatus> {
-    return GoogleDriveService.connect();
+    return withDriveAuth(() => GoogleDriveService.connect());
   },
 
   async disconnectDrive(): Promise<GoogleDriveStatus> {
@@ -270,11 +298,11 @@ export const BackupService = {
   },
 
   async listDriveFolders(parentId: string = 'root'): Promise<DriveFolder[]> {
-    return GoogleDriveService.listFolders(parentId);
+    return withDriveAuth(() => GoogleDriveService.listFolders(parentId));
   },
 
   async createDriveFolder(name: string, parentId: string = 'root'): Promise<DriveFolder> {
-    return GoogleDriveService.createFolder(name, parentId);
+    return withDriveAuth(() => GoogleDriveService.createFolder(name, parentId));
   },
 
   async selectDriveFolder(folder: { id: string; name: string }): Promise<GoogleDriveStatus> {
@@ -283,34 +311,28 @@ export const BackupService = {
 
   async uploadDriveBackup(): Promise<DriveBackupFile> {
     const { blob, filename } = await this.downloadLocalBackup();
-    return GoogleDriveService.uploadBackup(blob, filename);
+    return withDriveAuth(() => GoogleDriveService.uploadBackup(blob, filename));
   },
 
   async listDriveBackups(): Promise<DriveBackupFile[]> {
-    return GoogleDriveService.listBackups();
+    return withDriveAuth(() => GoogleDriveService.listBackups());
   },
 
   async deleteDriveBackup(fileId: string): Promise<void> {
-    await GoogleDriveService.deleteBackup(fileId);
+    await withDriveAuth(() => GoogleDriveService.deleteBackup(fileId));
   },
 
   async inspectDriveBackup(fileId: string): Promise<BackupPreview> {
-    const raw = await GoogleDriveService.downloadBackupText(fileId);
+    const raw = await withDriveAuth(() => GoogleDriveService.downloadBackupText(fileId));
     const sizeBytes = new TextEncoder().encode(raw).byteLength;
     return parseAndValidateBackup(raw, sizeBytes).preview;
   },
 
   async restoreDriveBackup(fileId: string): Promise<RestoreResult> {
-    const raw = await GoogleDriveService.downloadBackupText(fileId);
-    const sizeBytes = new TextEncoder().encode(raw).byteLength;
-    const { document, preview } = parseAndValidateBackup(raw, sizeBytes);
-    const current = await CollectionService.loadAll();
-    const safetySnapshot = await saveLatestSafetySnapshot(current);
-    const collection = await CollectionService.replaceCollection(document.collection);
-    return {
-      collection,
-      counts: preview.counts,
-      safetySnapshot,
-    };
+    return restoreValidatedBackup(async () => {
+      const raw = await withDriveAuth(() => GoogleDriveService.downloadBackupText(fileId));
+      const sizeBytes = new TextEncoder().encode(raw).byteLength;
+      return parseAndValidateBackup(raw, sizeBytes);
+    });
   },
 };

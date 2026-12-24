@@ -16,6 +16,7 @@ import {
 import { useModalDialog } from '../hooks/useModalDialog';
 import {
   BackupService,
+  isDriveAuthExpiredError,
   type BackupPreview,
   type DriveBackupFile,
   type DriveFolder,
@@ -23,7 +24,6 @@ import {
   type RestoreResult,
   type SafetySnapshotSummary,
 } from '../services/BackupService';
-import { DriveAuthExpiredError } from '../services/GoogleDriveService';
 
 interface Props {
   onClose: () => void;
@@ -81,7 +81,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
   const currentFolder = folderStack[folderStack.length - 1];
 
   const handleDriveError = useCallback((err: unknown, fallback: string) => {
-    if (err instanceof DriveAuthExpiredError) {
+    if (isDriveAuthExpiredError(err)) {
       setDriveStatus((prev) =>
         prev ? { ...prev, connected: false, authExpired: true } : prev,
       );
