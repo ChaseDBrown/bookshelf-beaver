@@ -315,7 +315,7 @@ export function buildApp(options: BuildAppOptions = {}) {
           .code(200)
           .header('Content-Type', 'text/html; charset=utf-8')
           .send(
-            '<!doctype html><html><body><h2>Google Drive connected</h2><p>You can close this window and return to Bookshelf Beaver.</p><script>if(window.opener){window.opener.postMessage({type:"gdrive-connected"},"*");window.close();}</script></body></html>',
+            '<!doctype html><html><body><h2>Google Drive connected</h2><p>You can close this window and return to Bookshelf Beaver.</p><script>if(window.opener){window.opener.postMessage({type:"gdrive-connected"},window.location.origin);window.close();}</script></body></html>',
           );
       } catch (err) {
         return handleDriveError(reply, err, 'Failed to complete Google Drive authorization.');
