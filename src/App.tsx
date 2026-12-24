@@ -21,6 +21,7 @@ import {
 import {
   collectPlatformOptions,
   filterTitles,
+  isSameNav,
   scopeTitlesByNav,
   sortTitles,
   type ActiveNav,
@@ -66,21 +67,6 @@ const MEDIA_NAV: { type: MediaType; icon: typeof Film }[] = [
   { type: 'game', icon: Gamepad2 },
   { type: 'music', icon: Disc3 },
 ];
-
-function isSameNav(a: ActiveNav, b: ActiveNav): boolean {
-  if (a.kind !== b.kind) return false;
-  switch (a.kind) {
-    case 'home':
-    case 'all':
-      return true;
-    case 'media':
-      return a.mediaType === (b as { kind: 'media'; mediaType: MediaType }).mediaType;
-    case 'list':
-      return a.listId === (b as { kind: 'list'; listId: string }).listId;
-    case 'shelf':
-      return a.shelfName === (b as { kind: 'shelf'; shelfName: string }).shelfName;
-  }
-}
 
 export function App() {
   const [titles, setTitles] = useState<Title[]>([]);

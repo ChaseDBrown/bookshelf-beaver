@@ -13,6 +13,14 @@ export type ActiveNav =
   | { kind: 'list'; listId: string }
   | { kind: 'shelf'; shelfName: string };
 
+export function isSameNav(a: ActiveNav, b: ActiveNav): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'media' && b.kind === 'media') return a.mediaType === b.mediaType;
+  if (a.kind === 'list' && b.kind === 'list') return a.listId === b.listId;
+  if (a.kind === 'shelf' && b.kind === 'shelf') return a.shelfName === b.shelfName;
+  return true;
+}
+
 export type OwnershipFilter = 'all' | 'physical' | 'digital' | 'both';
 export type MatchFilter = 'all' | MatchStatus | 'needs_attention';
 

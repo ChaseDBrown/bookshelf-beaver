@@ -116,6 +116,15 @@ test('resets filters when navigating to another sidebar section and preserves th
   await expect(ownership.getByRole('button', { name: 'All' })).toHaveClass(/active/);
   await expect(matchSelect).toHaveValue('all');
   await expect(page.getByRole('row', { name: /Dune: Part Two/ })).toBeVisible();
+
+  // Dashboard Match Queue sets needs_attention; navigating to a sidebar section resets it.
+  await sidebar.getByRole('button', { name: /^Dashboard\b/ }).click();
+  await page.getByRole('button', { name: /Match Queue/i }).click();
+  await expect(page.getByRole('heading', { name: 'All Media' })).toBeVisible();
+  await expect(matchSelect).toHaveValue('needs_attention');
+
+  await sidebar.getByRole('button', { name: /^Movies\b/ }).click();
+  await expect(matchSelect).toHaveValue('all');
 });
 
 test('Add Title accepts simultaneous Physical and Digital holdings and editable Shelf', async ({

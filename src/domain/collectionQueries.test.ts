@@ -3,6 +3,7 @@ import {
   collectPlatformOptions,
   filterTitles,
   getTitlePrimaryCreator,
+  isSameNav,
   scopeTitlesByNav,
   sortTitles,
 } from './collectionQueries';
@@ -394,6 +395,32 @@ describe('collectionQueries', () => {
       expect(
         sortTitles(titles, { field: 'match', direction: 'desc' }).map((t) => t.id),
       ).toEqual(['g1', 't1', 'm1', 'c1', 'b1', 'mu1']);
+    });
+  });
+
+  describe('isSameNav', () => {
+    it('returns true only when both nav targets represent the same section', () => {
+      expect(isSameNav({ kind: 'home' }, { kind: 'home' })).toBe(true);
+      expect(isSameNav({ kind: 'all' }, { kind: 'all' })).toBe(true);
+      expect(isSameNav({ kind: 'home' }, { kind: 'all' })).toBe(false);
+      expect(
+        isSameNav({ kind: 'media', mediaType: 'movie' }, { kind: 'media', mediaType: 'movie' }),
+      ).toBe(true);
+      expect(
+        isSameNav({ kind: 'media', mediaType: 'movie' }, { kind: 'media', mediaType: 'tv' }),
+      ).toBe(false);
+      expect(
+        isSameNav({ kind: 'list', listId: 'list-1' }, { kind: 'list', listId: 'list-1' }),
+      ).toBe(true);
+      expect(
+        isSameNav({ kind: 'list', listId: 'list-1' }, { kind: 'list', listId: 'list-2' }),
+      ).toBe(false);
+      expect(
+        isSameNav({ kind: 'shelf', shelfName: 'A' }, { kind: 'shelf', shelfName: 'A' }),
+      ).toBe(true);
+      expect(
+        isSameNav({ kind: 'shelf', shelfName: 'A' }, { kind: 'shelf', shelfName: 'B' }),
+      ).toBe(false);
     });
   });
 });
