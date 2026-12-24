@@ -1,4 +1,10 @@
+import type { ThemeId } from '../domain/types';
+
 export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
+export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
+export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
+
+const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
 
 export interface AppSettings {
   tmdbApiKey: string;
@@ -57,7 +63,7 @@ function writeSettings(next: AppSettings): AppSettings {
   return normalized;
 }
 
-export function getEffectiveGoogleClientId(
+function getEffectiveGoogleClientId(
   buildTimeClientId: string | undefined = getBuildTimeGoogleClientId(),
 ): string | undefined {
   const override = readSettings().googleClientId;
@@ -88,22 +94,26 @@ export const SettingsService = {
     return readSettings().tmdbApiKey || undefined;
   },
 
-  clearTmdbApiKey(): void {
-    const current = readSettings();
-    writeSettings({ ...current, tmdbApiKey: '' });
-  },
-
   getGoogleClientId(buildTimeClientId?: string): string | undefined {
     return getEffectiveGoogleClientId(buildTimeClientId);
-  },
-
-  clearGoogleClientId(): void {
-    const current = readSettings();
-    writeSettings({ ...current, googleClientId: '' });
   },
 
   getBuildTimeGoogleClientId(): string | undefined {
     const fallback = normalize(getBuildTimeGoogleClientId());
     return fallback || undefined;
+  },
+
+  getTheme(): ThemeId {
+    const storage = getStorage();
+    const saved = storage?.getItem(THEME_STORAGE_KEY);
+    return saved && VALID_THEMES.includes(saved as ThemeId)
+      ? (saved as ThemeId)
+      : DEFAULT_THEME;
+  },
+
+  saveTheme(theme: ThemeId): ThemeId {
+    const storage = getStorage();
+    storage?.setItem(THEME_STORAGE_KEY, theme);
+    return theme;
   },
 };

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertCircle, Plus, Search, Sparkles, X } from 'lucide-react';
+import { assembleTitle } from '../domain/title';
 import {
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
@@ -7,10 +8,11 @@ import {
   type MetadataCandidate,
   type Title,
 } from '../domain/types';
-import { CollectionService, generateId } from '../services/CollectionService';
-import { MetadataSourceService } from '../services/MetadataSourceService';
+import { CollectionService } from '../services/CollectionService';
+import { generateId } from '../services/id';
 import { PosterArt } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
+import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
@@ -33,10 +35,15 @@ export function AddTitleModal({
   const [mediaType, setMediaType] = useState<MediaType>(defaultMediaType);
 
   // Search tab state
-  const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [results, setResults] = useState<MetadataCandidate[]>([]);
-  const [searchNotice, setSearchNotice] = useState<string | undefined>();
+  const {
+    query,
+    setQuery,
+    searching,
+    results,
+    notice: searchNotice,
+    runSearch,
+    reset: resetSearch,
+  } = useMetadataSearch(mediaType);
   const [selectedCandidate, setSelectedCandidate] = useState<MetadataCandidate | null>(null);
 
   // Separate Physical & Digital Holding state so both can be entered simultaneously
@@ -63,8 +70,7 @@ export function AddTitleModal({
     setPhysicalFormat(PLATFORM_SUGGESTIONS[next].physical[0]);
     setDigitalPlatform(PLATFORM_SUGGESTIONS[next].digital[0]);
     setSelectedCandidate(null);
-    setResults([]);
-    setSearchNotice(undefined);
+    resetSearch();
   };
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
@@ -97,13 +103,8 @@ export function AddTitleModal({
     (hasPhysical && physicalFormat.trim().length > 0) ||
     (hasDigital && digitalPlatform.trim().length > 0);
 
-  const handleSearch = async () => {
-    setSearching(true);
-    setSearchNotice(undefined);
-    const response = await MetadataSourceService.searchWithStatus(query, mediaType);
-    setResults(response.candidates);
-    setSearchNotice(response.notice);
-    setSearching(false);
+  const handleSearch = () => {
+    void runSearch();
   };
 
   const handleCreateFromCandidate = () => {
@@ -113,93 +114,35 @@ export function AddTitleModal({
         ? Array.from({ length: selectedCandidate.metadata.totalSeasons }, (_, i) => i + 1)
         : undefined;
     const holdings = buildInitialHoldings(defaultSeasons);
-    const newTitle: Title = {
+    const newTitle = assembleTitle({
       id: generateId('title'),
       mediaType: selectedCandidate.mediaType,
       title: selectedCandidate.title,
-      year: selectedCandidate.year,
-      coverGradient: selectedCandidate.coverGradient,
-      coverAccent: selectedCandidate.coverAccent,
-      coverMonogram: selectedCandidate.coverMonogram,
-      match: {
-        status: 'matched',
-        source: selectedCandidate.source,
-        externalId: selectedCandidate.externalId,
-        confidence: selectedCandidate.confidence,
-        matchedAt: new Date().toISOString(),
-      },
+      candidate: selectedCandidate,
       holdings,
-      listIds: [],
-      metadata: selectedCandidate.metadata,
-      addedAt: new Date().toISOString(),
-    };
+    });
     onCreate(newTitle);
     onClose();
   };
 
   const handleCreateManual = () => {
     if (!manualTitle.trim() || !hasValidHolding) return;
-    const mono =
-      manualTitle
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('') || 'NEW';
-    const holdings = buildInitialHoldings(mediaType === 'tv' ? [1] : undefined);
+    const ownedSeasons = mediaType === 'tv' ? [1] : undefined;
+    const holdings = buildInitialHoldings(ownedSeasons);
     const firstPlatform = holdings[0]?.platformOrFormat ?? 'Unknown';
     const yearNum = Number(manualYear);
-    const creator = manualCreator.trim() || 'Unknown';
-    const newTitle: Title = {
+    const newTitle = assembleTitle({
       id: generateId('title'),
       mediaType,
-      title: manualTitle.trim(),
+      title: manualTitle,
       year: Number.isFinite(yearNum) && yearNum > 1800 ? yearNum : undefined,
-      coverGradient: 'linear-gradient(155deg, #4f5d75 0%, #2d3142 62%, #181a24 100%)',
-      coverAccent: '#dce4f2',
-      coverMonogram: mono,
-      match: { status: 'unmatched' },
       holdings,
-      listIds: [],
-      metadata:
-        mediaType === 'movie'
-          ? { mediaType: 'movie', director: creator, cast: [], genres: [], synopsis: '' }
-          : mediaType === 'tv'
-            ? {
-                mediaType: 'tv',
-                creator,
-                cast: [],
-                totalSeasons: 3,
-                status: 'Unknown',
-                genres: [],
-                synopsis: '',
-              }
-            : mediaType === 'book'
-              ? {
-                  mediaType: 'book',
-                  authors: [creator],
-                  publisher: 'Unknown',
-                  genres: [],
-                  synopsis: '',
-                }
-              : mediaType === 'game'
-                ? {
-                    mediaType: 'game',
-                    developer: creator,
-                    publisher: 'Unknown',
-                    platforms: [firstPlatform],
-                    genres: [],
-                    synopsis: '',
-                  }
-                : {
-                    mediaType: 'music',
-                    artist: creator,
-                    label: 'Unknown',
-                    genres: [],
-                    tracklist: [],
-                  },
-      addedAt: new Date().toISOString(),
-    };
+      metadataHints: {
+        creator: manualCreator,
+        platforms: [firstPlatform],
+        ownedSeasons,
+      },
+    });
     onCreate(newTitle);
     onClose();
   };

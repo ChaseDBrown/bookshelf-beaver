@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SettingsService, getEffectiveGoogleClientId } from './SettingsService';
+import { SettingsService } from './SettingsService';
 import { createMemoryStorage } from './testStorage';
 
 describe('SettingsService', () => {
@@ -34,17 +34,23 @@ describe('SettingsService', () => {
     expect(SettingsService.getTmdbApiKey()).toBe('tmdb-secret-123');
   });
 
-  it('clears individual values when saved as blank or via clear helpers', () => {
+  it('clears individual values when saved as blank', () => {
     SettingsService.saveSettings({
       tmdbApiKey: 'tmdb-abc',
       googleClientId: 'client-xyz',
     });
 
-    SettingsService.clearTmdbApiKey();
+    SettingsService.saveSettings({
+      tmdbApiKey: '   ',
+      googleClientId: 'client-xyz',
+    });
     expect(SettingsService.getTmdbApiKey()).toBeUndefined();
     expect(SettingsService.getSettings().googleClientId).toBe('client-xyz');
 
-    SettingsService.clearGoogleClientId();
+    SettingsService.saveSettings({
+      tmdbApiKey: '',
+      googleClientId: '',
+    });
     expect(SettingsService.getSettings()).toEqual({
       tmdbApiKey: '',
       googleClientId: '',
@@ -65,15 +71,14 @@ describe('SettingsService', () => {
   });
 
   it('prefers browser override over build-time Google OAuth Client ID', () => {
-    expect(getEffectiveGoogleClientId('build-time-id')).toBe('build-time-id');
-    expect(getEffectiveGoogleClientId('   ')).toBeUndefined();
-    expect(getEffectiveGoogleClientId(undefined)).toBeUndefined();
+    expect(SettingsService.getGoogleClientId('build-time-id')).toBe('build-time-id');
+    expect(SettingsService.getGoogleClientId('   ')).toBeUndefined();
+    expect(SettingsService.getGoogleClientId(undefined)).toBeUndefined();
 
     SettingsService.saveSettings({
       tmdbApiKey: '',
       googleClientId: 'override-id',
     });
-    expect(getEffectiveGoogleClientId('build-time-id')).toBe('override-id');
     expect(SettingsService.getGoogleClientId('build-time-id')).toBe('override-id');
   });
 
@@ -83,5 +88,21 @@ describe('SettingsService', () => {
       tmdbApiKey: '',
       googleClientId: '',
     });
+  });
+
+  it('defaults theme to warm-bookshelf and persists valid themes', () => {
+    expect(SettingsService.getTheme()).toBe('warm-bookshelf');
+
+    expect(SettingsService.saveTheme('cinema-dark')).toBe('cinema-dark');
+    expect(SettingsService.getTheme()).toBe('cinema-dark');
+    expect(globalThis.localStorage.getItem('bookshelf-beaver:theme')).toBe('cinema-dark');
+
+    expect(SettingsService.saveTheme('clean-catalog')).toBe('clean-catalog');
+    expect(SettingsService.getTheme()).toBe('clean-catalog');
+  });
+
+  it('falls back to warm-bookshelf when stored theme is invalid', () => {
+    globalThis.localStorage.setItem('bookshelf-beaver:theme', 'unknown-theme');
+    expect(SettingsService.getTheme()).toBe('warm-bookshelf');
   });
 });

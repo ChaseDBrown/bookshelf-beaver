@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import type { MediaType, Title } from '../domain/types';
 
+export { getTitlePrimaryCreator } from '../domain/collectionQueries';
+
 export function MediaTypeIcon({
   mediaType,
   size = 16,
@@ -25,22 +27,6 @@ export function MediaTypeIcon({
       return <Gamepad2 size={size} />;
     case 'music':
       return <Disc3 size={size} />;
-  }
-}
-
-export function getTitlePrimaryCreator(title: Title): string {
-  const m = title.metadata;
-  switch (m.mediaType) {
-    case 'movie':
-      return m.director;
-    case 'tv':
-      return m.creator;
-    case 'book':
-      return m.authors.join(', ');
-    case 'game':
-      return m.developer;
-    case 'music':
-      return m.artist;
   }
 }
 
