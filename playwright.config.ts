@@ -19,7 +19,14 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'DATABASE_PATH=:memory: npx tsx server/index.ts',
+      command: 'npx tsx server/index.ts',
+      env: {
+        DATABASE_PATH: ':memory:',
+        OPEN_LIBRARY_BASE_URL: 'http://127.0.0.1:1',
+        MUSICBRAINZ_BASE_URL: 'http://127.0.0.1:1',
+        TMDB_BASE_URL: 'http://127.0.0.1:1',
+        IGDB_BASE_URL: 'http://127.0.0.1:1',
+      },
       url: 'http://127.0.0.1:3001/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,
