@@ -47,7 +47,7 @@ export function ImportWizardModal({
   onClose: () => void;
   onCommit: (nextTitles: Title[], nextLists: List[], summary: string) => void;
 }) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [sourceKind, setSourceKind] = useState<ImportSourceKind>('movies_csv');
   const [rows, setRows] = useState<ImportDraftRow[]>([]);
@@ -204,7 +204,7 @@ export function ImportWizardModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-card wide"
@@ -212,7 +212,6 @@ export function ImportWizardModal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <div>
