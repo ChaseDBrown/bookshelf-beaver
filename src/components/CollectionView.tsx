@@ -1,0 +1,351 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  LayoutGrid,
+  List,
+  Plus,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import {
+  MEDIA_TYPE_META,
+  formatSeasonRanges,
+  getCombinedOwnedSeasons,
+  getOwnershipSummary,
+  type MatchStatus,
+  type MediaType,
+  type Shelf,
+  type Title,
+} from '../domain/types';
+import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
+
+export type OwnershipFilter = 'all' | 'physical' | 'digital' | 'both';
+export type MatchFilter = 'all' | MatchStatus | 'needs_attention';
+export type ViewMode = 'grid' | 'list';
+
+export function CollectionView({
+  heading,
+  subtitle,
+  titles,
+  allPlatforms,
+  shelves,
+  ownershipFilter,
+  onOwnershipFilterChange,
+  platformFilter,
+  onPlatformFilterChange,
+  matchFilter,
+  onMatchFilterChange,
+  viewMode,
+  onViewModeChange,
+  onClearFilters,
+  hasActiveFilters,
+  onSelectTitle,
+  onOpenAdd,
+  onOpenImport,
+  activeMediaType,
+}: {
+  heading: string;
+  subtitle: string;
+  titles: Title[];
+  allPlatforms: string[];
+  shelves: Shelf[];
+  ownershipFilter: OwnershipFilter;
+  onOwnershipFilterChange: (v: OwnershipFilter) => void;
+  platformFilter: string;
+  onPlatformFilterChange: (v: string) => void;
+  matchFilter: MatchFilter;
+  onMatchFilterChange: (v: MatchFilter) => void;
+  viewMode: ViewMode;
+  onViewModeChange: (v: ViewMode) => void;
+  onClearFilters: () => void;
+  hasActiveFilters: boolean;
+  onSelectTitle: (title: Title) => void;
+  onOpenAdd: () => void;
+  onOpenImport: () => void;
+  activeMediaType?: MediaType;
+}) {
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">{heading}</h1>
+          <p className="page-subtitle">{subtitle}</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn" onClick={onOpenImport}>
+            <Upload size={15} />
+            Import
+          </button>
+          <button className="btn btn-primary" onClick={onOpenAdd}>
+            <Plus size={15} />
+            Add {activeMediaType ? MEDIA_TYPE_META[activeMediaType].singular : 'Title'}
+          </button>
+        </div>
+      </div>
+
+      <div className="filter-bar">
+        <div className="filter-group">
+          <div className="segmented" role="group" aria-label="Ownership filter">
+            {(
+              [
+                ['all', 'All'],
+                ['physical', 'Physical'],
+                ['digital', 'Digital'],
+                ['both', 'Both'],
+              ] as [OwnershipFilter, string][]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                className={ownershipFilter === value ? 'active' : ''}
+                onClick={() => onOwnershipFilterChange(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            className="select-pill"
+            value={platformFilter}
+            onChange={(e) => onPlatformFilterChange(e.target.value)}
+            aria-label="Platform or format filter"
+          >
+            <option value="all">All Platforms & Formats</option>
+            {allPlatforms.map((platform) => (
+              <option key={platform} value={platform}>
+                {platform}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select-pill"
+            value={matchFilter}
+            onChange={(e) => onMatchFilterChange(e.target.value as MatchFilter)}
+            aria-label="Match status filter"
+          >
+            <option value="all">All Match Statuses</option>
+            <option value="matched">Matched</option>
+            <option value="needs_attention">Needs Attention</option>
+            <option value="needs_review">Needs Review</option>
+            <option value="unmatched">Unmatched</option>
+          </select>
+
+          {hasActiveFilters && (
+            <button className="btn btn-ghost btn-sm" onClick={onClearFilters}>
+              <RotateCcw size={13} />
+              Clear filters
+            </button>
+          )}
+        </div>
+
+        <div className="filter-group">
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
+            {titles.length} {titles.length === 1 ? 'Title' : 'Titles'}
+          </span>
+          <div className="segmented" role="group" aria-label="View mode">
+            <button
+              className={viewMode === 'grid' ? 'active' : ''}
+              onClick={() => onViewModeChange('grid')}
+              title="Cover Grid"
+            >
+              <LayoutGrid size={14} />
+            </button>
+            <button
+              className={viewMode === 'list' ? 'active' : ''}
+              onClick={() => onViewModeChange('list')}
+              title="Compact List"
+            >
+              <List size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {titles.length === 0 ? (
+        <div className="empty-state">
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, color: 'var(--text)' }}>
+            No matching Titles found
+          </div>
+          <p style={{ margin: 0, maxWidth: 420, fontSize: 13.5 }}>
+            Try loosening your search or filters, or add/import new media into your collection.
+          </p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            {hasActiveFilters && (
+              <button className="btn" onClick={onClearFilters}>
+                Clear filters
+              </button>
+            )}
+            <button className="btn btn-primary" onClick={onOpenAdd}>
+              <Plus size={15} />
+              Add Title
+            </button>
+          </div>
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div className="media-grid">
+          {titles.map((title) => {
+            const ownership = getOwnershipSummary(title);
+            const seasons = getCombinedOwnedSeasons(title);
+            const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
+            return (
+              <button
+                key={title.id}
+                className="media-card"
+                onClick={() => onSelectTitle(title)}
+              >
+                <PosterArt
+                  gradient={title.coverGradient}
+                  accent={title.coverAccent}
+                  monogram={title.coverMonogram}
+                  mediaType={title.mediaType}
+                  caption={getTitlePrimaryCreator(title)}
+                  matchStatus={title.match.status}
+                />
+                <div className="card-meta">
+                  <div className="card-title">{title.title}</div>
+                  <div className="card-sub">
+                    {title.year ?? '—'} · {getTitlePrimaryCreator(title)}
+                  </div>
+                  <div className="card-badges">
+                    {title.mediaType === 'game' ? (
+                      title.holdings.slice(0, 3).map((h) => (
+                        <span
+                          key={h.id}
+                          className={`badge ${h.kind === 'physical' ? 'badge-physical' : 'badge-digital'}`}
+                        >
+                          {h.platformOrFormat}
+                        </span>
+                      ))
+                    ) : (
+                      <>
+                        {(ownership === 'physical' || ownership === 'both') && (
+                          <span className="badge badge-physical">Physical</span>
+                        )}
+                        {(ownership === 'digital' || ownership === 'both') && (
+                          <span className="badge badge-digital">Digital</span>
+                        )}
+                      </>
+                    )}
+                    {tvMeta && (
+                      <span className="badge badge-neutral">
+                        {formatSeasonRanges(seasons)} / {tvMeta.totalSeasons}
+                      </span>
+                    )}
+                    {title.match.status !== 'matched' && (
+                      <span
+                        className={`badge ${
+                          title.match.status === 'unmatched' ? 'badge-danger' : 'badge-warn'
+                        }`}
+                      >
+                        {title.match.status === 'unmatched' ? 'Unmatched' : 'Review'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Type</th>
+                <th>Creator</th>
+                <th>Year</th>
+                <th>Holdings & Platforms</th>
+                <th>Match</th>
+                <th>Lists</th>
+              </tr>
+            </thead>
+            <tbody>
+              {titles.map((title) => {
+                const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
+                const seasons = getCombinedOwnedSeasons(title);
+                const titleShelves = shelves.filter((s) => title.shelfIds.includes(s.id));
+                return (
+                  <tr key={title.id} onClick={() => onSelectTitle(title)}>
+                    <td>
+                      <div className="table-title-cell">
+                        <PosterArt
+                          gradient={title.coverGradient}
+                          accent={title.coverAccent}
+                          monogram={title.coverMonogram}
+                          mediaType={title.mediaType}
+                          size="mini"
+                        />
+                        <div style={{ fontWeight: 600 }}>{title.title}</div>
+                      </div>
+                    </td>
+                    <td>
+                      <span className="badge badge-neutral">
+                        <MediaTypeIcon mediaType={title.mediaType} size={12} />
+                        {MEDIA_TYPE_META[title.mediaType].singular}
+                      </span>
+                    </td>
+                    <td style={{ color: 'var(--text-secondary)' }}>
+                      {getTitlePrimaryCreator(title)}
+                    </td>
+                    <td style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      {title.year ?? '—'}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {title.holdings.map((h) => (
+                          <span
+                            key={h.id}
+                            className={`badge ${h.kind === 'physical' ? 'badge-physical' : 'badge-digital'}`}
+                          >
+                            {h.platformOrFormat}
+                            {h.ownedSeasons && h.ownedSeasons.length > 0
+                              ? ` (${formatSeasonRanges(h.ownedSeasons)})`
+                              : ''}
+                          </span>
+                        ))}
+                        {tvMeta && (
+                          <span className="badge badge-neutral">
+                            Total: {seasons.length}/{tvMeta.totalSeasons}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      {title.match.status === 'matched' ? (
+                        <span className="badge badge-physical">
+                          <CheckCircle2 size={11} />
+                          {title.match.source}
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge ${
+                            title.match.status === 'unmatched' ? 'badge-danger' : 'badge-warn'
+                          }`}
+                        >
+                          <AlertCircle size={11} />
+                          {title.match.status === 'unmatched' ? 'Unmatched' : 'Needs Review'}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                        {titleShelves.slice(0, 2).map((s) => (
+                          <span key={s.id} className="badge badge-neutral">
+                            <span className="shelf-dot" style={{ background: s.color, width: 7, height: 7 }} />
+                            {s.name}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
