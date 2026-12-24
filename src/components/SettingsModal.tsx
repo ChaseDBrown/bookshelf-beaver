@@ -204,7 +204,7 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
 
               <div className="backup-prompt-body">
                 <span className="field-hint">
-                  Leave demo mode and clear all Titles, Lists, and Shelves.
+                  Clear all Titles, Lists, and Shelves and turn off simulated/fallback matches.
                 </span>
                 <button type="button" className="btn btn-danger btn-sm" onClick={onStartFresh}>
                   <Trash2 size={14} />

@@ -84,7 +84,7 @@ export function StartFreshModal({ onClose, onConfirm, onNotify }: Props) {
           <div className="panel info-banner backup-prompt-panel">
             <Download size={16} className="info-banner-icon" />
             <div className="backup-prompt-body">
-              <p>Want to keep a copy of your current collection first?</p>
+              <p>Want to save a Backup of your current collection first?</p>
               <button
                 type="button"
                 className="btn btn-sm"
