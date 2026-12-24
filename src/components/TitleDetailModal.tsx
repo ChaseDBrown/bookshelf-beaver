@@ -27,6 +27,7 @@ import {
 import { CollectionService } from '../services/CollectionService';
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
+import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import {
@@ -310,7 +311,7 @@ export function TitleDetailModal({
             {title.match.status === 'matched' ? (
               <span className="badge badge-physical">
                 <CheckCircle2 size={12} />
-                Matched · {title.match.source}
+                Matched · <MetadataSourceBadge source={title.match.source} />
               </span>
             ) : (
               <span
@@ -352,7 +353,8 @@ export function TitleDetailModal({
             >
               <div className="panel-header">
                 <h3 className="panel-title">
-                  Search {MEDIA_TYPE_META[title.mediaType].source} for "{title.title}"
+                  Search <MetadataSourceBadge source={MEDIA_TYPE_META[title.mediaType].source} /> for
+                  &quot;{title.title}&quot;
                 </h3>
                 <button
                   className="btn btn-ghost btn-sm"
@@ -376,7 +378,8 @@ export function TitleDetailModal({
               </div>
               {searching ? (
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '8px 0' }}>
-                  Searching {MEDIA_TYPE_META[title.mediaType].source}...
+                  Searching <MetadataSourceBadge source={MEDIA_TYPE_META[title.mediaType].source} />
+                  ...
                 </div>
               ) : (
                 <>

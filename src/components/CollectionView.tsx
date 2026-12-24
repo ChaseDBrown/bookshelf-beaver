@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -29,6 +30,7 @@ import {
   type SortPreference,
 } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
+import { MetadataSourceBadge } from './MetadataSourceBadge';
 
 export type ViewMode = 'grid' | 'list';
 
@@ -65,7 +67,7 @@ export function CollectionView({
   activeMediaType,
 }: {
   heading: string;
-  subtitle: string;
+  subtitle: ReactNode;
   titles: Title[];
   allPlatforms: string[];
   lists: List[];
@@ -423,7 +425,7 @@ export function CollectionView({
                       {title.match.status === 'matched' ? (
                         <span className="badge badge-physical">
                           <CheckCircle2 size={11} />
-                          {title.match.source}
+                          <MetadataSourceBadge source={title.match.source} />
                         </span>
                       ) : (
                         <span

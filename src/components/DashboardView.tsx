@@ -15,6 +15,7 @@ import {
 } from '../domain/types';
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
+import { MetadataSourceBadge } from './MetadataSourceBadge';
 
 const MEDIA_ORDER: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
 
@@ -226,7 +227,7 @@ export function DashboardView({
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {MEDIA_TYPE_META[title.mediaType].singular} ·{' '}
-                        {MEDIA_TYPE_META[title.mediaType].source}
+                        <MetadataSourceBadge source={MEDIA_TYPE_META[title.mediaType].source} />
                       </div>
                     </div>
                   </div>

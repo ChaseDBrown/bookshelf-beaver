@@ -12,6 +12,7 @@ import {
 import { CollectionService } from '../services/CollectionService';
 import { generateId } from '../services/id';
 import { PosterArt } from './MediaHelpers';
+import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
@@ -249,7 +250,7 @@ export function AddTitleModal({
 
               {searching ? (
                 <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                  Searching {MEDIA_TYPE_META[mediaType].source}...
+                  Searching <MetadataSourceBadge source={MEDIA_TYPE_META[mediaType].source} />...
                 </div>
               ) : (
                 <>
