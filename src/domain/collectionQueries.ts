@@ -1,4 +1,10 @@
-import { getOwnershipSummary, type MatchStatus, type MediaType, type Title } from './types';
+import {
+  MEDIA_TYPE_META,
+  getOwnershipSummary,
+  type MatchStatus,
+  type MediaType,
+  type Title,
+} from './types';
 
 export type ActiveNav =
   | { kind: 'home' }
@@ -9,6 +15,19 @@ export type ActiveNav =
 
 export type OwnershipFilter = 'all' | 'physical' | 'digital' | 'both';
 export type MatchFilter = 'all' | MatchStatus | 'needs_attention';
+
+export type SortField = 'default' | 'title' | 'year' | 'creator' | 'type' | 'match';
+export type SortDirection = 'asc' | 'desc';
+
+export interface SortPreference {
+  field: SortField;
+  direction: SortDirection;
+}
+
+export const DEFAULT_SORT: SortPreference = {
+  field: 'default',
+  direction: 'asc',
+};
 
 export interface CollectionFilterOptions {
   ownershipFilter: OwnershipFilter;
@@ -112,4 +131,73 @@ export function filterTitles(titles: Title[], filters: CollectionFilterOptions):
     }
     return true;
   });
+}
+
+function normalizeTitleForSort(title: string): string {
+  return title.trim().replace(/^(?:the|an?)\s+/i, '');
+}
+
+const MATCH_STATUS_ORDER: Record<MatchStatus, number> = {
+  matched: 0,
+  needs_review: 1,
+  unmatched: 2,
+};
+
+function compareByTitle(a: Title, b: Title): number {
+  const byNormalized = normalizeTitleForSort(a.title).localeCompare(
+    normalizeTitleForSort(b.title),
+    undefined,
+    { sensitivity: 'base' },
+  );
+  if (byNormalized !== 0) return byNormalized;
+  return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+}
+
+export function sortTitles(titles: Title[], sort: SortPreference): Title[] {
+  const copy = [...titles];
+  if (sort.field === 'default') {
+    return sort.direction === 'desc' ? copy.reverse() : copy;
+  }
+  const dir = sort.direction === 'desc' ? -1 : 1;
+  if (sort.field === 'title') {
+    return copy.sort((a, b) => compareByTitle(a, b) * dir);
+  }
+  if (sort.field === 'year') {
+    return copy.sort((a, b) => {
+      const aMissing = a.year === undefined || Number.isNaN(a.year);
+      const bMissing = b.year === undefined || Number.isNaN(b.year);
+      if (aMissing && bMissing) return compareByTitle(a, b);
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      const diff = (a.year! - b.year!) * dir;
+      return diff !== 0 ? diff : compareByTitle(a, b);
+    });
+  }
+  if (sort.field === 'creator') {
+    return copy.sort((a, b) => {
+      const diff =
+        getTitlePrimaryCreator(a).localeCompare(getTitlePrimaryCreator(b), undefined, {
+          sensitivity: 'base',
+        }) * dir;
+      return diff !== 0 ? diff : compareByTitle(a, b);
+    });
+  }
+  if (sort.field === 'type') {
+    return copy.sort((a, b) => {
+      const diff =
+        MEDIA_TYPE_META[a.mediaType].singular.localeCompare(
+          MEDIA_TYPE_META[b.mediaType].singular,
+          undefined,
+          { sensitivity: 'base' },
+        ) * dir;
+      return diff !== 0 ? diff : compareByTitle(a, b);
+    });
+  }
+  if (sort.field === 'match') {
+    return copy.sort((a, b) => {
+      const diff = (MATCH_STATUS_ORDER[a.match.status] - MATCH_STATUS_ORDER[b.match.status]) * dir;
+      return diff !== 0 ? diff : compareByTitle(a, b);
+    });
+  }
+  return copy;
 }

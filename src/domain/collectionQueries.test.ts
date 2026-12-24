@@ -4,6 +4,7 @@ import {
   filterTitles,
   getTitlePrimaryCreator,
   scopeTitlesByNav,
+  sortTitles,
 } from './collectionQueries';
 import type { Title } from './types';
 
@@ -305,6 +306,94 @@ describe('collectionQueries', () => {
           searchQuery: 'switch',
         }),
       ).toEqual([game]);
+    });
+  });
+
+  describe('sortTitles', () => {
+    it('preserves stored order for default ascending and reverses for descending without mutating input', () => {
+      const input = [movie, tv, game, book];
+      const asc = sortTitles(input, { field: 'default', direction: 'asc' });
+      const desc = sortTitles(input, { field: 'default', direction: 'desc' });
+
+      expect(asc.map((t) => t.id)).toEqual(['m1', 't1', 'g1', 'b1']);
+      expect(desc.map((t) => t.id)).toEqual(['b1', 'g1', 't1', 'm1']);
+      expect(asc).not.toBe(input);
+      expect(input.map((t) => t.id)).toEqual(['m1', 't1', 'g1', 'b1']);
+    });
+
+    it('sorts by title case-insensitively ignoring leading articles (The, A, An)', () => {
+      const aTitle: Title = { ...movie, id: 'art-a', title: 'A Beautiful Mind' };
+      const theTitle: Title = { ...movie, id: 'art-the', title: 'The Matrix' };
+      const anTitle: Title = { ...movie, id: 'art-an', title: 'An American Werewolf' };
+      const lowerTitle: Title = { ...movie, id: 'art-lower', title: 'dune' };
+      const plainTitle: Title = { ...movie, id: 'art-plain', title: 'Arrival' };
+      const input = [theTitle, plainTitle, lowerTitle, anTitle, aTitle];
+
+      expect(
+        sortTitles(input, { field: 'title', direction: 'asc' }).map((t) => t.id),
+      ).toEqual(['art-an', 'art-plain', 'art-a', 'art-lower', 'art-the']);
+
+      expect(
+        sortTitles(input, { field: 'title', direction: 'desc' }).map((t) => t.id),
+      ).toEqual(['art-the', 'art-lower', 'art-a', 'art-plain', 'art-an']);
+    });
+
+    it('tie-breaks titles with identical stripped names by full title', () => {
+      const withThe: Title = { ...movie, id: 't-the', title: 'The Thing' };
+      const bare: Title = { ...movie, id: 't-bare', title: 'Thing' };
+
+      expect(
+        sortTitles([bare, withThe], { field: 'title', direction: 'asc' }).map((t) => t.id),
+      ).toEqual(['t-the', 't-bare']);
+    });
+
+    it('sorts by year with missing years always at the end regardless of direction', () => {
+      const noYearB: Title = { ...movie, id: 'ny-b', title: 'Zodiac', year: undefined };
+      const noYearA: Title = { ...movie, id: 'ny-a', title: 'Alpha', year: undefined };
+      const y1965: Title = { ...book, id: 'y-1965', title: 'Dune', year: 1965 };
+      const y2016: Title = { ...movie, id: 'y-2016', title: 'Arrival', year: 2016 };
+      const y2016b: Title = { ...movie, id: 'y-2016b', title: 'Baby Driver', year: 2016 };
+      const input = [noYearB, y2016b, y1965, noYearA, y2016];
+
+      expect(
+        sortTitles(input, { field: 'year', direction: 'asc' }).map((t) => t.id),
+      ).toEqual(['y-1965', 'y-2016', 'y-2016b', 'ny-a', 'ny-b']);
+
+      expect(
+        sortTitles(input, { field: 'year', direction: 'desc' }).map((t) => t.id),
+      ).toEqual(['y-2016', 'y-2016b', 'y-1965', 'ny-a', 'ny-b']);
+    });
+
+    it('sorts by creator, type, and match status with title tie-breaking', () => {
+      const anotherFrank: Title = {
+        ...book,
+        id: 'b2',
+        title: 'Children of Dune',
+      };
+      const creatorInput = [game, book, anotherFrank, movie];
+      // Creators: Denis Villeneuve, Frank Herbert (Children of Dune, Dune), Supergiant Games
+      expect(
+        sortTitles(creatorInput, { field: 'creator', direction: 'asc' }).map((t) => t.id),
+      ).toEqual(['m1', 'b2', 'b1', 'g1']);
+      expect(
+        sortTitles(creatorInput, { field: 'creator', direction: 'desc' }).map((t) => t.id),
+      ).toEqual(['g1', 'b2', 'b1', 'm1']);
+
+      // Types by singular label: Album, Book, Comic Series, Movie, TV Show, Video Game
+      expect(
+        sortTitles(titles, { field: 'type', direction: 'asc' }).map((t) => t.mediaType),
+      ).toEqual(['music', 'book', 'comic', 'movie', 'tv', 'game']);
+      expect(
+        sortTitles(titles, { field: 'type', direction: 'desc' }).map((t) => t.mediaType),
+      ).toEqual(['game', 'tv', 'movie', 'comic', 'book', 'music']);
+
+      // Match status rank: matched -> needs_review -> unmatched (tie-break by title)
+      expect(
+        sortTitles(titles, { field: 'match', direction: 'asc' }).map((t) => t.id),
+      ).toEqual(['m1', 'c1', 'b1', 'mu1', 't1', 'g1']);
+      expect(
+        sortTitles(titles, { field: 'match', direction: 'desc' }).map((t) => t.id),
+      ).toEqual(['g1', 't1', 'm1', 'c1', 'b1', 'mu1']);
     });
   });
 });
