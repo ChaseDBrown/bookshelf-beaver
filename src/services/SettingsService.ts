@@ -1,10 +1,26 @@
+import {
+  DEFAULT_SORT,
+  type SortDirection,
+  type SortField,
+  type SortPreference,
+} from '../domain/collectionQueries';
 import type { ThemeId } from '../domain/types';
 
 export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
 export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
+export const SORT_STORAGE_KEY = 'bookshelf-beaver:sort';
 export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
 
 const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
+const VALID_SORT_FIELDS: readonly SortField[] = [
+  'default',
+  'title',
+  'year',
+  'creator',
+  'type',
+  'match',
+];
+const VALID_SORT_DIRECTIONS: readonly SortDirection[] = ['asc', 'desc'];
 
 export interface AppSettings {
   tmdbApiKey: string;
@@ -127,5 +143,31 @@ export const SettingsService = {
     const storage = getStorage();
     storage?.setItem(THEME_STORAGE_KEY, theme);
     return theme;
+  },
+
+  getSortPreference(): SortPreference {
+    const storage = getStorage();
+    const raw = storage?.getItem(SORT_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SORT };
+    try {
+      const parsed = JSON.parse(raw) as Partial<SortPreference>;
+      const validField =
+        typeof parsed.field === 'string' && VALID_SORT_FIELDS.includes(parsed.field as SortField);
+      const validDirection =
+        typeof parsed.direction === 'string' &&
+        VALID_SORT_DIRECTIONS.includes(parsed.direction as SortDirection);
+      if (validField && validDirection) {
+        return { field: parsed.field as SortField, direction: parsed.direction as SortDirection };
+      }
+      return { ...DEFAULT_SORT };
+    } catch {
+      return { ...DEFAULT_SORT };
+    }
+  },
+
+  saveSortPreference(sort: SortPreference): SortPreference {
+    const storage = getStorage();
+    storage?.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
+    return sort;
   },
 };
