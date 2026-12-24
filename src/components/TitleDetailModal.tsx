@@ -22,7 +22,7 @@ import {
 import { CollectionService } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
-import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { ShelfSelect } from './ShelfSelect';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 export function TitleDetailModal({
@@ -550,7 +550,7 @@ export function TitleDetailModal({
                   {newKind === 'physical' && (
                     <div className="field full">
                       <label>Shelf</label>
-                      <ShelfLocationSelect
+                      <ShelfSelect
                         value={newShelf}
                         onChange={setNewShelf}
                         options={shelves}
@@ -643,7 +643,7 @@ export function TitleDetailModal({
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
                         Shelf
                       </div>
-                      <ShelfLocationSelect
+                      <ShelfSelect
                         value={holding.shelf ?? ''}
                         onChange={(loc) => handleUpdateHoldingShelf(holding.id, loc)}
                         options={shelves}

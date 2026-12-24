@@ -10,7 +10,7 @@ import {
 import { CollectionService, generateId } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { PosterArt } from './MediaHelpers';
-import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { ShelfSelect } from './ShelfSelect';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
@@ -433,7 +433,7 @@ export function AddTitleModal({
               </div>
               <div className="field">
                 <label>Shelf</label>
-                <ShelfLocationSelect
+                <ShelfSelect
                   value={physicalShelf}
                   onChange={setPhysicalShelf}
                   options={shelves}

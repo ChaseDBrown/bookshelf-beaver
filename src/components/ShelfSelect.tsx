@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 
-export function ShelfLocationSelect({
+export function ShelfSelect({
   value,
   onChange,
   options,
