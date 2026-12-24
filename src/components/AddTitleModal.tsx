@@ -30,7 +30,7 @@ export function AddTitleModal({
   shelves: string[];
   onUpdateShelves: (next: string[]) => void;
   onClose: () => void;
-  onCreate: (title: Title) => void;
+  onCreate: (title: Title, options?: { detailsUnavailable?: boolean }) => void;
 }) {
   const { titleId, dialogRef } = useModalDialog(onClose);
   const [tab, setTab] = useState<'search' | 'manual'>('search');
@@ -44,9 +44,11 @@ export function AddTitleModal({
     results,
     notice: searchNotice,
     runSearch,
+    enrichCandidate,
     reset: resetSearch,
   } = useMetadataSearch(mediaType);
   const [selectedCandidate, setSelectedCandidate] = useState<MetadataCandidate | null>(null);
+  const [enriching, setEnriching] = useState(false);
 
   // Separate Physical & Digital Holding state so both can be entered simultaneously
   const [hasPhysical, setHasPhysical] = useState(true);
@@ -121,22 +123,28 @@ export function AddTitleModal({
     void runSearch();
   };
 
-  const handleCreateFromCandidate = () => {
-    if (!selectedCandidate || !hasValidHolding) return;
-    const defaultSeasons =
-      selectedCandidate.metadata.mediaType === 'tv'
-        ? Array.from({ length: selectedCandidate.metadata.totalSeasons }, (_, i) => i + 1)
-        : undefined;
-    const holdings = buildInitialHoldings(defaultSeasons);
-    const newTitle = assembleTitle({
-      id: generateId('title'),
-      mediaType: selectedCandidate.mediaType,
-      title: selectedCandidate.title,
-      candidate: selectedCandidate,
-      holdings,
-    });
-    onCreate(newTitle);
-    onClose();
+  const handleCreateFromCandidate = async () => {
+    if (!selectedCandidate || !hasValidHolding || enriching) return;
+    setEnriching(true);
+    try {
+      const { candidate: resolved, enriched } = await enrichCandidate(selectedCandidate);
+      const defaultSeasons =
+        resolved.metadata.mediaType === 'tv'
+          ? Array.from({ length: resolved.metadata.totalSeasons }, (_, i) => i + 1)
+          : undefined;
+      const holdings = buildInitialHoldings(defaultSeasons);
+      const newTitle = assembleTitle({
+        id: generateId('title'),
+        mediaType: resolved.mediaType,
+        title: resolved.title,
+        candidate: resolved,
+        holdings,
+      });
+      onCreate(newTitle, enriched ? undefined : { detailsUnavailable: true });
+      onClose();
+    } finally {
+      setEnriching(false);
+    }
   };
 
   const handleCreateManual = () => {
@@ -577,11 +585,11 @@ export function AddTitleModal({
           {tab === 'search' ? (
             <button
               className="btn btn-primary"
-              disabled={!selectedCandidate || !hasValidHolding}
-              onClick={handleCreateFromCandidate}
-              style={{ opacity: selectedCandidate && hasValidHolding ? 1 : 0.5 }}
+              disabled={!selectedCandidate || !hasValidHolding || enriching}
+              onClick={() => void handleCreateFromCandidate()}
+              style={{ opacity: selectedCandidate && hasValidHolding && !enriching ? 1 : 0.5 }}
             >
-              Add to Collection
+              {enriching ? 'Adding…' : 'Add to Collection'}
             </button>
           ) : (
             <button

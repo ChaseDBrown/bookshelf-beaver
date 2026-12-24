@@ -831,10 +831,18 @@ export const ImportService = {
           break;
         }
 
-        const candidate =
+        const baseCandidate =
           response.mode === 'live'
             ? response.candidates.find((c) => c.confidence >= TMDB_IMPORT_MATCH_THRESHOLD)
             : undefined;
+
+        let candidate = baseCandidate;
+        if (baseCandidate) {
+          const { candidate: enrichedCandidate } =
+            await MetadataSourceService.enrichCandidate(baseCandidate);
+          if (options.signal?.aborted) break;
+          candidate = enrichedCandidate;
+        }
 
         completed++;
         options.onGroupResult?.({

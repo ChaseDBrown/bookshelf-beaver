@@ -81,6 +81,7 @@ export function TitleDetailModal({
   const [runEndIssue, setRunEndIssue] = useState('');
 
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
+  const [applyingCandidateId, setApplyingCandidateId] = useState<string | null>(null);
   const {
     query: matchQuery,
     setQuery: setMatchQuery,
@@ -88,6 +89,7 @@ export function TitleDetailModal({
     results: candidates,
     notice: matchNotice,
     runSearch,
+    enrichCandidate,
   } = useMetadataSearch(title.mediaType, title.title);
 
   const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
@@ -266,10 +268,21 @@ export function TitleDetailModal({
     void runSearch();
   };
 
-  const handleApplyCandidate = (candidate: MetadataCandidate) => {
-    onUpdate(applyCandidateToTitle(title, candidate));
-    setShowMatchDrawer(false);
-    onNotify(`Matched to ${candidate.source}: ${candidate.title}`);
+  const handleApplyCandidate = async (candidate: MetadataCandidate) => {
+    if (applyingCandidateId) return;
+    setApplyingCandidateId(candidate.externalId);
+    try {
+      const { candidate: resolved, enriched } = await enrichCandidate(candidate);
+      onUpdate(applyCandidateToTitle(title, resolved));
+      setShowMatchDrawer(false);
+      onNotify(
+        enriched
+          ? `Matched to ${resolved.source}: ${resolved.title}`
+          : `Matched to ${resolved.source}: ${resolved.title} (full details unavailable)`,
+      );
+    } finally {
+      setApplyingCandidateId(null);
+    }
   };
 
   const handleConfirmMatch = () => {
@@ -430,9 +443,10 @@ export function TitleDetailModal({
                           </span>
                           <button
                             className="btn btn-primary btn-sm"
-                            onClick={() => handleApplyCandidate(cand)}
+                            disabled={applyingCandidateId !== null}
+                            onClick={() => void handleApplyCandidate(cand)}
                           >
-                            Apply
+                            {applyingCandidateId === cand.externalId ? 'Applying…' : 'Apply'}
                           </button>
                         </div>
                       </div>

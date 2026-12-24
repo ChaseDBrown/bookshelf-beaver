@@ -7,6 +7,7 @@ import type {
   MediaType,
   MetadataCandidate,
   MetadataSourceName,
+  TvMetadata,
 } from './types';
 import { MEDIA_TYPE_META } from './types';
 
@@ -193,6 +194,170 @@ function finalizeConfidence(
 }
 
 const TMDB_POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
+const TMDB_CAST_LIMIT = 8;
+const TMDB_LIVE_EXTERNAL_ID_RE = /^tmdb-(movie|tv)-(\d+)$/;
+
+export function parseTmdbExternalId(
+  externalId: string,
+): { mediaType: 'movie' | 'tv'; id: string } | null {
+  const match = externalId.match(TMDB_LIVE_EXTERNAL_ID_RE);
+  if (!match) return null;
+  return {
+    mediaType: match[1] as 'movie' | 'tv',
+    id: match[2],
+  };
+}
+
+export interface TmdbCreditPerson {
+  name?: string | null;
+  job?: string | null;
+}
+
+export interface TmdbGenre {
+  id?: number;
+  name?: string | null;
+}
+
+export interface TmdbDetailBasePayload {
+  overview?: string | null;
+  vote_average?: number | null;
+  poster_path?: string | null;
+  genres?: TmdbGenre[] | null;
+  credits?: {
+    cast?: TmdbCreditPerson[] | null;
+    crew?: TmdbCreditPerson[] | null;
+  } | null;
+}
+
+export interface TmdbMovieDetailPayload extends TmdbDetailBasePayload {
+  release_date?: string | null;
+  runtime?: number | null;
+}
+
+export interface TmdbTvDetailPayload extends TmdbDetailBasePayload {
+  first_air_date?: string | null;
+  number_of_seasons?: number | null;
+  status?: string | null;
+  type?: string | null;
+  created_by?: Array<{ name?: string | null }> | null;
+}
+
+function mapTmdbCast(cast?: TmdbCreditPerson[] | null): string[] {
+  if (!cast) return [];
+  return cast
+    .map((person) => person.name?.trim())
+    .filter((name): name is string => Boolean(name))
+    .slice(0, TMDB_CAST_LIMIT);
+}
+
+function mapTmdbGenres(genres?: TmdbGenre[] | null): string[] {
+  if (!genres) return [];
+  return genres
+    .map((genre) => genre.name?.trim())
+    .filter((name): name is string => Boolean(name));
+}
+
+function mapTmdbTvStatus(
+  status?: string | null,
+  type?: string | null,
+): TvMetadata['status'] {
+  if (type?.trim().toLowerCase() === 'miniseries') {
+    return 'Limited Series';
+  }
+  const normalized = status?.trim();
+  if (normalized === 'Ended' || normalized === 'Canceled') {
+    return 'Ended';
+  }
+  if (normalized === 'Returning Series') {
+    return 'Returning Series';
+  }
+  return 'Unknown';
+}
+
+function resolveTmdbPosterUrl(posterPath?: string | null): string | undefined {
+  const trimmed = posterPath?.trim();
+  if (!trimmed) return undefined;
+  return `${TMDB_POSTER_BASE_URL}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
+
+export function applyTmdbDetails(
+  candidate: MetadataCandidate,
+  payload: TmdbMovieDetailPayload | TmdbTvDetailPayload,
+): MetadataCandidate {
+  const coverImageUrl = resolveTmdbPosterUrl(payload.poster_path) ?? candidate.coverImageUrl;
+  const synopsis = payload.overview?.trim() || candidate.metadata.synopsis || '';
+  const rating =
+    typeof payload.vote_average === 'number' && payload.vote_average > 0
+      ? roundOneDecimal(payload.vote_average)
+      : candidate.metadata.rating;
+  const genres = mapTmdbGenres(payload.genres);
+  const cast = mapTmdbCast(payload.credits?.cast);
+
+  if (candidate.metadata.mediaType === 'movie') {
+    const moviePayload = payload as TmdbMovieDetailPayload;
+    const directors = (moviePayload.credits?.crew ?? [])
+      .filter((person) => person.job?.trim() === 'Director')
+      .map((person) => person.name?.trim())
+      .filter((name): name is string => Boolean(name));
+    const director = directors.length > 0 ? directors.join(', ') : candidate.metadata.director;
+    const runtimeMinutes =
+      typeof moviePayload.runtime === 'number' &&
+      Number.isFinite(moviePayload.runtime) &&
+      moviePayload.runtime > 0
+        ? Math.trunc(moviePayload.runtime)
+        : candidate.metadata.runtimeMinutes;
+    const year = candidate.year ?? parseYear(moviePayload.release_date);
+
+    return {
+      ...candidate,
+      ...(year !== undefined ? { year } : {}),
+      ...(coverImageUrl ? { coverImageUrl } : {}),
+      metadata: {
+        ...candidate.metadata,
+        director,
+        cast: cast.length > 0 ? cast : candidate.metadata.cast,
+        ...(runtimeMinutes !== undefined ? { runtimeMinutes } : {}),
+        genres: genres.length > 0 ? genres : candidate.metadata.genres,
+        ...(rating !== undefined ? { rating } : {}),
+        synopsis,
+      },
+    };
+  }
+
+  if (candidate.metadata.mediaType === 'tv') {
+    const tvPayload = payload as TmdbTvDetailPayload;
+    const creators = (tvPayload.created_by ?? [])
+      .map((person) => person.name?.trim())
+      .filter((name): name is string => Boolean(name));
+    const creator = creators.length > 0 ? creators.join(', ') : candidate.metadata.creator;
+    const totalSeasons =
+      typeof tvPayload.number_of_seasons === 'number' &&
+      Number.isFinite(tvPayload.number_of_seasons) &&
+      tvPayload.number_of_seasons > 0
+        ? Math.max(1, Math.trunc(tvPayload.number_of_seasons))
+        : candidate.metadata.totalSeasons;
+    const status = mapTmdbTvStatus(tvPayload.status, tvPayload.type);
+    const year = candidate.year ?? parseYear(tvPayload.first_air_date);
+
+    return {
+      ...candidate,
+      ...(year !== undefined ? { year } : {}),
+      ...(coverImageUrl ? { coverImageUrl } : {}),
+      metadata: {
+        ...candidate.metadata,
+        creator,
+        cast: cast.length > 0 ? cast : candidate.metadata.cast,
+        totalSeasons,
+        status,
+        genres: genres.length > 0 ? genres : candidate.metadata.genres,
+        ...(rating !== undefined ? { rating } : {}),
+        synopsis,
+      },
+    };
+  }
+
+  return candidate;
+}
 
 export interface TmdbSearchPayload {
   results?: Array<{

@@ -875,6 +875,33 @@ describe('ImportService', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
+        if (url.includes('/movie/157336?')) {
+          return new Response(
+            JSON.stringify({
+              runtime: 169,
+              genres: [{ name: 'Adventure' }, { name: 'Sci-Fi' }],
+              credits: {
+                crew: [{ name: 'Christopher Nolan', job: 'Director' }],
+                cast: [{ name: 'Matthew McConaughey' }, { name: 'Anne Hathaway' }],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/tv/95396?')) {
+          return new Response(
+            JSON.stringify({
+              number_of_seasons: 2,
+              status: 'Returning Series',
+              created_by: [{ name: 'Dan Erickson' }],
+              genres: [{ name: 'Drama' }, { name: 'Thriller' }],
+              credits: {
+                cast: [{ name: 'Adam Scott' }, { name: 'Britt Lower' }],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify({ results: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -941,15 +968,31 @@ describe('ImportService', () => {
       // r1 + r2 deduplicated, r3 skipped because it attaches to an existing Title
       expect(result.total).toBe(3);
       expect(result.completed).toBe(3);
-      expect(fetchMock).toHaveBeenCalledTimes(3);
+      // 3 search calls + 2 detail enrichment calls (Interstellar + Severance)
+      expect(fetchMock).toHaveBeenCalledTimes(5);
 
       expect(matchedByRowId.get('r1')?.externalId).toBe('tmdb-movie-157336');
       expect(matchedByRowId.get('r1')?.coverImageUrl).toBe(
         'https://image.tmdb.org/t/p/w342/interstellar.jpg',
       );
+      expect(matchedByRowId.get('r1')?.metadata).toMatchObject({
+        mediaType: 'movie',
+        director: 'Christopher Nolan',
+        runtimeMinutes: 169,
+        cast: ['Matthew McConaughey', 'Anne Hathaway'],
+        genres: ['Adventure', 'Sci-Fi'],
+      });
       expect(matchedByRowId.get('r2')?.externalId).toBe('tmdb-movie-157336');
       expect(matchedByRowId.has('r3')).toBe(false);
       expect(matchedByRowId.get('r4')?.externalId).toBe('tmdb-tv-95396');
+      expect(matchedByRowId.get('r4')?.metadata).toMatchObject({
+        mediaType: 'tv',
+        creator: 'Dan Erickson',
+        totalSeasons: 2,
+        status: 'Returning Series',
+        cast: ['Adam Scott', 'Britt Lower'],
+        genres: ['Drama', 'Thriller'],
+      });
       expect(matchedByRowId.get('r5')).toBeUndefined();
 
       // Verify poster propagates on commitImport
