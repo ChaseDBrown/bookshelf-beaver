@@ -10,8 +10,6 @@ import type {
 } from './types';
 import { MEDIA_TYPE_META } from './types';
 
-export { buildMonogram, coverStyleForMediaType };
-
 export type MetadataSearchMode = 'live' | 'fallback';
 
 export interface MetadataSearchResponse {

@@ -264,7 +264,7 @@ export function ImportWizardModal({
                         role="alert"
                         style={{
                           fontSize: 12.5,
-                          color: 'var(--danger, #e5534b)',
+                          color: 'var(--danger)',
                           maxWidth: 540,
                           marginTop: 4,
                         }}

@@ -7,8 +7,6 @@ import {
 } from 'lucide-react';
 import type { MediaType, Title } from '../domain/types';
 
-export { getTitlePrimaryCreator } from '../domain/collectionQueries';
-
 export function MediaTypeIcon({
   mediaType,
   size = 16,

@@ -16,10 +16,13 @@ import {
   type MediaType,
   type Title,
 } from '../domain/types';
-import type { MatchFilter, OwnershipFilter } from '../domain/collectionQueries';
-import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
+import {
+  getTitlePrimaryCreator,
+  type MatchFilter,
+  type OwnershipFilter,
+} from '../domain/collectionQueries';
+import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 
-export type { MatchFilter, OwnershipFilter };
 export type ViewMode = 'grid' | 'list';
 
 export function CollectionView({
