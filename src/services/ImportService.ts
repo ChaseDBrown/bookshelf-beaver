@@ -13,7 +13,7 @@ import {
 import { IMPORT_SAMPLE_PRESETS } from '../data/importPresets';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import { findBestMatch } from '../domain/metadata';
-import { assembleTitle } from '../domain/title';
+import { assembleTitle, expandAllSeasonsHoldings } from '../domain/title';
 import { generateId } from './id';
 import { SettingsService } from './SettingsService';
 
@@ -117,11 +117,28 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
   },
 ];
 
-function parseSeasonsToken(raw: string | undefined): number[] | undefined {
-  if (!raw || !raw.trim()) return undefined;
+const ALL_SEASONS_TOKENS = new Set([
+  'all',
+  'complete',
+  'complete series',
+  'full',
+  'full series',
+]);
+
+function parseSeasonsToken(raw: string | undefined): {
+  ownedSeasons?: number[];
+  allSeasons?: boolean;
+} {
+  if (!raw || !raw.trim()) return {};
   const set = new Set<number>();
+  let allSeasons = false;
   const parts = raw.split(/[;,]/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
+    const normalized = part.toLowerCase().replace(/\s+/g, ' ');
+    if (ALL_SEASONS_TOKENS.has(normalized)) {
+      allSeasons = true;
+      continue;
+    }
     const cleaned = part.replace(/^s/i, '');
     const range = cleaned.match(/^(\d+)\s*[-–]\s*s?(\d+)$/i);
     if (range) {
@@ -135,7 +152,10 @@ function parseSeasonsToken(raw: string | undefined): number[] | undefined {
       if (n > 0) set.add(n);
     }
   }
-  return set.size > 0 ? Array.from(set).sort((a, b) => a - b) : undefined;
+  return {
+    ...(set.size > 0 ? { ownedSeasons: Array.from(set).sort((a, b) => a - b) } : {}),
+    ...(allSeasons ? { allSeasons: true } : {}),
+  };
 }
 
 const LIST_COLUMN_NAMES = new Set(['tag', 'tags', 'label', 'labels', 'list', 'lists']);
@@ -563,6 +583,8 @@ export const ImportService = {
       const digitalSources =
         digitalSourceIdx >= 0 ? parseDigitalSources(cols[digitalSourceIdx]) : [];
 
+      const parsedSeasons =
+        mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : {};
       const parsedIssues =
         mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
       const listNames =
@@ -577,7 +599,8 @@ export const ImportService = {
         title,
         year: yearVal && Number.isFinite(yearVal) ? yearVal : undefined,
         notes,
-        ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
+        ownedSeasons: parsedSeasons.ownedSeasons,
+        ...(parsedSeasons.allSeasons ? { allSeasons: true } : {}),
         ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
         listNames,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
@@ -755,6 +778,7 @@ export const ImportService = {
         platformOrFormat: row.platformOrFormat,
         notes: row.notes,
         ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+        ...(row.allSeasons ? { allSeasons: true } : {}),
         ownedIssues: row.ownedIssues ? [...row.ownedIssues] : undefined,
         acquiredAt: new Date().toISOString().slice(0, 10),
       };
@@ -763,9 +787,15 @@ export const ImportService = {
         const idx = nextTitles.findIndex((t) => t.id === row.existingTitleId);
         if (idx >= 0) {
           const existing = nextTitles[idx];
+          const [expandedHolding] =
+            existing.match.status !== 'unmatched' &&
+            existing.metadata.mediaType === 'tv' &&
+            existing.metadata.totalSeasons > 0
+              ? expandAllSeasonsHoldings([holding], existing.metadata.totalSeasons)
+              : [holding];
           nextTitles[idx] = {
             ...existing,
-            holdings: [...existing.holdings, holding],
+            holdings: [...existing.holdings, expandedHolding],
             listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
@@ -779,9 +809,15 @@ export const ImportService = {
         const idx = nextTitles.findIndex((t) => t.id === batchTitleId);
         if (idx >= 0) {
           const existing = nextTitles[idx];
+          const [expandedHolding] =
+            existing.match.status !== 'unmatched' &&
+            existing.metadata.mediaType === 'tv' &&
+            existing.metadata.totalSeasons > 0
+              ? expandAllSeasonsHoldings([holding], existing.metadata.totalSeasons)
+              : [holding];
           nextTitles[idx] = {
             ...existing,
-            holdings: [...existing.holdings, holding],
+            holdings: [...existing.holdings, expandedHolding],
             listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
@@ -789,12 +825,18 @@ export const ImportService = {
         }
       }
 
+      const newHoldings =
+        row.autoMatchCandidate?.metadata.mediaType === 'tv' &&
+        row.autoMatchCandidate.metadata.totalSeasons > 0
+          ? expandAllSeasonsHoldings([holding], row.autoMatchCandidate.metadata.totalSeasons)
+          : [holding];
+
       const newTitle = assembleTitle({
         id: generateId('title'),
         mediaType: row.mediaType,
         title: row.title,
         year: row.year,
-        holdings: [holding],
+        holdings: newHoldings,
         listIds: importedListIds,
         candidate: row.autoMatchCandidate,
         confidenceThreshold: 0.85,

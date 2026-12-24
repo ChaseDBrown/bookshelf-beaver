@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Holding, MediaType, MetadataCandidate } from './types';
 import {
+  applyCandidateToTitle,
   assembleTitle,
   buildDefaultMetadata,
   buildMatchInfo,
   buildMonogram,
   coverStyleForMediaType,
+  expandAllSeasonsHoldings,
+  toggleHoldingSeason,
 } from './title';
 
 const ALL_MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
@@ -330,5 +333,76 @@ describe('assembleTitle', () => {
       metadata: candidate.metadata,
       addedAt: '2026-01-02T00:00:00.000Z',
     });
+  });
+});
+
+describe('TV allSeasons helpers', () => {
+  it('expandAllSeasonsHoldings expands only holdings with allSeasons: true', () => {
+    const holdings = [
+      makeHolding({ id: 'h-all', allSeasons: true }),
+      makeHolding({ id: 'h-partial', ownedSeasons: [1, 2] }),
+    ];
+
+    expect(expandAllSeasonsHoldings(holdings, 5)).toEqual([
+      makeHolding({ id: 'h-all', allSeasons: true, ownedSeasons: [1, 2, 3, 4, 5] }),
+      makeHolding({ id: 'h-partial', ownedSeasons: [1, 2] }),
+    ]);
+
+    expect(expandAllSeasonsHoldings(holdings, 0)).toEqual(holdings);
+    expect(expandAllSeasonsHoldings(holdings, undefined)).toEqual(holdings);
+  });
+
+  it('applyCandidateToTitle expands allSeasons holdings when applying a TV match with totalSeasons > 0', () => {
+    const unmatchedTv = assembleTitle({
+      id: 'tv-1',
+      mediaType: 'tv',
+      title: 'The Wire',
+      holdings: [
+        makeHolding({ id: 'h-1', platformOrFormat: 'Blu-ray Box Set', allSeasons: true }),
+        makeHolding({ id: 'h-2', platformOrFormat: 'Apple TV', ownedSeasons: [1] }),
+      ],
+      addedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const candidate = makeCandidate({
+      externalId: 'tmdb-tv-1438',
+      mediaType: 'tv',
+      title: 'The Wire',
+      year: 2002,
+      metadata: {
+        mediaType: 'tv',
+        creator: 'David Simon',
+        cast: ['Dominic West'],
+        totalSeasons: 5,
+        status: 'Ended',
+        genres: ['Crime', 'Drama'],
+        synopsis: 'Baltimore.',
+      },
+    });
+
+    const updated = applyCandidateToTitle(unmatchedTv, candidate, '2026-02-01T00:00:00.000Z');
+    expect(updated.match.status).toBe('matched');
+    expect(updated.metadata).toEqual(candidate.metadata);
+    expect(updated.holdings[0].ownedSeasons).toEqual([1, 2, 3, 4, 5]);
+    expect(updated.holdings[0].allSeasons).toBe(true);
+    expect(updated.holdings[1].ownedSeasons).toEqual([1]);
+    expect(updated.holdings[1].allSeasons).toBeUndefined();
+  });
+
+  it('toggleHoldingSeason toggles an individual season and clears allSeasons', () => {
+    const holding = makeHolding({
+      id: 'h-all',
+      allSeasons: true,
+      ownedSeasons: [1, 2, 3],
+    });
+
+    const removed = toggleHoldingSeason(holding, 2);
+    expect(removed.ownedSeasons).toEqual([1, 3]);
+    expect(removed.allSeasons).toBeUndefined();
+    expect('allSeasons' in removed).toBe(false);
+
+    const added = toggleHoldingSeason(removed, 4);
+    expect(added.ownedSeasons).toEqual([1, 3, 4]);
+    expect('allSeasons' in added).toBe(false);
   });
 });

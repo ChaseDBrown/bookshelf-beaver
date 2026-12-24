@@ -22,6 +22,8 @@ export interface Holding {
   shelf?: string;
   /** For TV shows: specific season numbers covered by this Holding (1-indexed). */
   ownedSeasons?: number[];
+  /** For TV shows: true when this Holding represents the complete series. */
+  allSeasons?: boolean;
   /** For Comic Series: specific issue numbers covered by this Holding (1-indexed). */
   ownedIssues?: number[];
   acquiredAt?: string;
@@ -187,6 +189,7 @@ export interface ImportDraftRow {
   platformOrFormat: string;
   notes?: string;
   ownedSeasons?: number[];
+  allSeasons?: boolean;
   ownedIssues?: number[];
   /** Parsed List names from CSV tag/label/list columns */
   listNames?: string[];

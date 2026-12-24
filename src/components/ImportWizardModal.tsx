@@ -340,7 +340,12 @@ export function ImportWizardModal({
                       {rows.map((row) => (
                         <tr key={row.id} style={{ cursor: 'default' }}>
                           <td>
-                            <div style={{ fontWeight: 600 }}>{row.title}</div>
+                            <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span>{row.title}</span>
+                              {row.allSeasons && (
+                                <span className="badge badge-accent">Complete Series</span>
+                              )}
+                            </div>
                             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                               {MEDIA_TYPE_META[row.mediaType].singular}
                               {row.year ? ` · ${row.year}` : ''}
