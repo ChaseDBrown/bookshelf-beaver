@@ -96,6 +96,7 @@ No server secrets are used. Build-time variables are documented in [`.env.exampl
 | `npm run build` | Typecheck and build the static production bundle to `dist/`. |
 | `npm run preview` | Preview the built static app locally via Vite. |
 | `npm test` | Run unit and service tests with Vitest. |
+| `npm run test:smoke:metadata` | Manual live check for browser-direct Metadata Source CORS headers and payloads (Wikidata, Open Library, MusicBrainz). Not run in CI. |
 | `npm run verify` | Run `lint`, `typecheck`, `test`, and `build` in sequence. |
 | `npm run test:e2e` | Build, serve on `127.0.0.1:4173` (`VITE_BASE_PATH=/`), and run Playwright end-to-end tests. |
 
@@ -104,7 +105,7 @@ To enable the optional pre-push hook (`lint` + `typecheck`), run `git config cor
 ## Notes & Limitations
 
 - **Single-browser storage**: Collection data and Settings live in the browser profile where they are created. To move your collection to another browser or device, save a local JSON **Backup** or use Google Drive **Backup & Restore**.
-- **IGDB lookups**: IGDB requires a server proxy in zero-backend mode, so Video Game searches use the built-in fallback catalog.
+- **Video game lookups (Wikidata)**: Video Game searches query Wikidata directly from the browser (`origin=*`, no API key required). Cover art uses Wikimedia Commons when available, and falls back to generated covers otherwise.
 - **Google Drive scope**: Using `drive.file`, the app can only see and restore Backup files created or opened with Bookshelf Beaver.
 
 ## Documentation

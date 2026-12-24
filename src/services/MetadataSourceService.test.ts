@@ -21,7 +21,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(MetadataSourceService.getSourceForMediaType('tv')).toBe('TMDB');
       expect(MetadataSourceService.getSourceForMediaType('book')).toBe('Open Library');
       expect(MetadataSourceService.getSourceForMediaType('comic')).toBe('Comic Vine');
-      expect(MetadataSourceService.getSourceForMediaType('game')).toBe('IGDB');
+      expect(MetadataSourceService.getSourceForMediaType('game')).toBe('Wikidata');
       expect(MetadataSourceService.getSourceForMediaType('music')).toBe('MusicBrainz');
     });
   });
@@ -201,15 +201,167 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.candidates[0].title).toBe('Arrival');
     });
 
-    it('falls back with a server-proxy notice for IGDB without calling fetch', async () => {
-      const fetchMock = vi.fn();
+    it('queries Wikidata in 3 steps, filters to video games, resolves labels, and maps cover art', async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              search: [
+                { id: 'Q64592023', label: 'Elden Ring' },
+                { id: 'Q12345', label: 'Elden Ring (Novel)' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              entities: {
+                Q64592023: {
+                  id: 'Q64592023',
+                  labels: { en: { value: 'Elden Ring' } },
+                  descriptions: { en: { value: '2022 action role-playing game' } },
+                  claims: {
+                    P31: [{ mainsnak: { datavalue: { value: { id: 'Q7889' } } } }],
+                    P577: [{ mainsnak: { datavalue: { value: { time: '+2022-02-25T00:00:00Z' } } } }],
+                    P178: [{ mainsnak: { datavalue: { value: { id: 'Q207807' } } } }],
+                    P123: [{ mainsnak: { datavalue: { value: { id: 'Q135370' } } } }],
+                    P400: [
+                      { mainsnak: { datavalue: { value: { id: 'Q16338' } } } },
+                      { mainsnak: { datavalue: { value: { id: 'Q65955599' } } } },
+                    ],
+                    P136: [{ mainsnak: { datavalue: { value: { id: 'Q1422746' } } } }],
+                    P18: [{ mainsnak: { datavalue: { value: 'Elden Ring Boxart.jpg' } } }],
+                  },
+                },
+                Q12345: {
+                  id: 'Q12345',
+                  labels: { en: { value: 'Elden Ring (Novel)' } },
+                  descriptions: { en: { value: 'literary work' } },
+                  claims: {
+                    P31: [{ mainsnak: { datavalue: { value: { id: 'Q7725634' } } } }],
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              entities: {
+                Q207807: { labels: { en: { value: 'FromSoftware' } } },
+                Q135370: { labels: { en: { value: 'Bandai Namco Entertainment' } } },
+                Q16338: { labels: { en: { value: 'Windows' } } },
+                Q65955599: { labels: { en: { value: 'PlayStation 5' } } },
+                Q1422746: { labels: { en: { value: 'action role-playing game' } } },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
       vi.stubGlobal('fetch', fetchMock);
 
       const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
 
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(String(fetchMock.mock.calls[0][0])).toContain('action=wbsearchentities');
+      expect(String(fetchMock.mock.calls[0][0])).toContain('origin=*');
+      expect(String(fetchMock.mock.calls[1][0])).toContain('action=wbgetentities');
+      expect(String(fetchMock.mock.calls[2][0])).toContain('props=labels');
+
+      expect(res.mode).toBe('live');
+      expect(res.source).toBe('Wikidata');
+      expect(res.candidates).toHaveLength(1);
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'wd-Q64592023',
+        source: 'Wikidata',
+        mediaType: 'game',
+        title: 'Elden Ring',
+        year: 2022,
+        subtitle: 'FromSoftware · Windows, PlayStation 5',
+        coverImageUrl: 'https://commons.wikimedia.org/wiki/Special:FilePath/Elden_Ring_Boxart.jpg?width=400',
+        metadata: {
+          mediaType: 'game',
+          developer: 'FromSoftware',
+          publisher: 'Bandai Namco Entertainment',
+          platforms: ['Windows', 'PlayStation 5'],
+          genres: ['action role-playing game'],
+          synopsis: '2022 action role-playing game',
+        },
+      });
+    });
+
+    it('falls back to P154 logo when P18 is missing and soft-matches by year', async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              search: [
+                { id: 'Q1', label: 'Doom' },
+                { id: 'Q2', label: 'Doom' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              entities: {
+                Q1: {
+                  id: 'Q1',
+                  labels: { en: { value: 'Doom' } },
+                  descriptions: { en: { value: '1993 first-person shooter' } },
+                  claims: {
+                    P31: [{ mainsnak: { datavalue: { value: { id: 'Q7889' } } } }],
+                    P577: [{ mainsnak: { datavalue: { value: { time: '+1993-12-10T00:00:00Z' } } } }],
+                  },
+                },
+                Q2: {
+                  id: 'Q2',
+                  labels: { en: { value: 'Doom' } },
+                  descriptions: { en: { value: '2016 video game' } },
+                  claims: {
+                    P31: [{ mainsnak: { datavalue: { value: { id: 'Q7889' } } } }],
+                    P577: [{ mainsnak: { datavalue: { value: { time: '+2016-05-13T00:00:00Z' } } } }],
+                    P154: [{ mainsnak: { datavalue: { value: 'Doom logo.svg' } } }],
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Doom', 'game', { year: 2016 });
+
+      expect(res.mode).toBe('live');
+      expect(res.candidates).toHaveLength(1);
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'wd-Q2',
+        year: 2016,
+        coverImageUrl: 'https://commons.wikimedia.org/wiki/Special:FilePath/Doom_logo.svg?width=400',
+      });
+    });
+
+    it('falls back to demo catalog when Wikidata returns an error', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response('Too Many Requests', { status: 429 })),
+      );
+
+      const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
+
       expect(res.mode).toBe('fallback');
-      expect(res.notice).toMatch(/proxy/i);
+      expect(res.source).toBe('Wikidata');
+      expect(res.errorStatus).toBe(429);
+      expect(res.notice).toContain('429');
       expect(res.candidates[0].title).toBe('Elden Ring');
     });
 
@@ -342,15 +494,18 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('returns no candidates and a notice for unsupported IGDB', async () => {
-      const fetchMock = vi.fn();
-      vi.stubGlobal('fetch', fetchMock);
+    it('returns no candidates and a notice when a Wikidata lookup fails', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response('Service Unavailable', { status: 503 })),
+      );
 
       const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
       expect(res.candidates).toEqual([]);
-      expect(res.notice).toMatch(/IGDB/i);
+      expect(res.source).toBe('Wikidata');
+      expect(res.errorStatus).toBe(503);
+      expect(res.notice).toContain('503');
       expect(res.notice).toMatch(/Demo mode is off/i);
-      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('returns no candidates and a notice when a live lookup fails', async () => {

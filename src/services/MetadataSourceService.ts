@@ -1,10 +1,14 @@
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import {
   applyTmdbDetails,
+  collectWikidataLabelIds,
+  extractWikidataLabelMap,
+  isWikidataVideoGameEntity,
   mapComicVineResults,
   mapMusicBrainzResults,
   mapOpenLibraryResults,
   mapTmdbResults,
+  mapWikidataGameResults,
   parseTmdbExternalId,
   searchFallbackCatalog,
   type ComicVineSearchPayload,
@@ -14,6 +18,9 @@ import {
   type TmdbMovieDetailPayload,
   type TmdbSearchPayload,
   type TmdbTvDetailPayload,
+  type WikidataEntitiesPayload,
+  type WikidataEntity,
+  type WikidataSearchPayload,
 } from '../domain/metadata';
 import type { MediaType, MetadataCandidate, MetadataSourceName } from '../domain/types';
 import { MEDIA_TYPE_META } from '../domain/types';
@@ -23,6 +30,7 @@ const OPEN_LIBRARY_BASE_URL = 'https://openlibrary.org';
 const MUSICBRAINZ_BASE_URL = 'https://musicbrainz.org';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const COMIC_VINE_BASE_URL = 'https://comicvine.gamespot.com/api';
+const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
 const REQUEST_TIMEOUT_MS = 6000;
 
 class HttpStatusError extends Error {
@@ -118,8 +126,8 @@ export interface MetadataSearchOptions {
 }
 
 /**
- * Direct-from-browser Metadata Source adapter (Open Library, MusicBrainz, optional TMDB key,
- * and fallback catalog for IGDB or unconfigured/unreachable providers).
+ * Direct-from-browser Metadata Source adapter (Open Library, MusicBrainz, Wikidata,
+ * optional TMDB/Comic Vine keys, and demo-mode fallback catalog when unconfigured/unreachable).
  */
 export const MetadataSourceService = {
   getSourceForMediaType(mediaType: MediaType): MetadataSourceName {
@@ -143,13 +151,70 @@ export const MetadataSourceService = {
     }
 
     if (mediaType === 'game') {
-      return fallbackResponse(
-        source,
-        clean,
-        mediaType,
-        'IGDB requires a server proxy in zero-backend mode. Showing fallback catalog results.',
-        'IGDB requires a server proxy in zero-backend mode.',
-      );
+      try {
+        const searchUrl = `${WIKIDATA_API_URL}?action=wbsearchentities&format=json&origin=*&language=en&type=item&limit=12&search=${encodeURIComponent(clean)}`;
+        const searchPayload = await fetchJsonWithTimeout<WikidataSearchPayload>(searchUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        const candidateIds = (searchPayload.search ?? [])
+          .map((item) => item.id?.trim())
+          .filter((id): id is string => Boolean(id));
+
+        if (candidateIds.length === 0) {
+          return {
+            source,
+            mode: 'live',
+            candidates: [],
+          };
+        }
+
+        const entitiesUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels|descriptions|claims&languages=en&ids=${encodeURIComponent(candidateIds.join('|'))}`;
+        const entitiesPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(entitiesUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+
+        const gameEntities: WikidataEntity[] = candidateIds
+          .map((id) => entitiesPayload.entities?.[id])
+          .filter((entity): entity is WikidataEntity => Boolean(entity && isWikidataVideoGameEntity(entity)));
+
+        if (gameEntities.length === 0) {
+          return {
+            source,
+            mode: 'live',
+            candidates: [],
+          };
+        }
+
+        const labelIds = collectWikidataLabelIds(gameEntities);
+        let labelMap: Record<string, string> = {};
+        if (labelIds.length > 0) {
+          const labelsUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels&languages=en&ids=${encodeURIComponent(labelIds.join('|'))}`;
+          const labelsPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(labelsUrl, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          });
+          labelMap = extractWikidataLabelMap(labelsPayload);
+        }
+
+        return {
+          source,
+          mode: 'live',
+          candidates: mapWikidataGameResults(gameEntities, labelMap, clean, options?.year),
+        };
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'network error';
+        const errorStatus = err instanceof HttpStatusError ? err.status : undefined;
+        return fallbackResponse(
+          source,
+          clean,
+          mediaType,
+          `${source} lookup failed (${reason}). Showing fallback results.`,
+          `${source} lookup failed (${reason}).`,
+          errorStatus,
+        );
+      }
     }
 
     if (mediaType === 'comic') {

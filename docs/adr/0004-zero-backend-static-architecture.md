@@ -19,7 +19,7 @@ This ADR supersedes [ADR-0003](0003-sqlite-backups-and-google-drive-oauth.md) (S
    Google Drive **Backup** and **Restore** use Google Identity Services (GIS) in the browser with the least-privilege `drive.file` scope and a public OAuth Client ID (provided via a build-time env var, with an optional browser-local override in Settings). No client secret or server-side token store is used.
 
 5. **Direct browser Metadata Source calls with optional TMDB key**:
-   **Metadata Sources** that support CORS without a private key (Open Library and MusicBrainz) are queried directly from the browser. TMDB lookups use an optional user-supplied API key stored locally in Settings (and excluded from **Backups**). IGDB and unconfigured sources fall back to the built-in fallback catalog.
+   **Metadata Sources** that support CORS without a private key (Open Library, MusicBrainz, and Wikidata) are queried directly from the browser. TMDB lookups use an optional user-supplied API key stored locally in Settings (and excluded from **Backups**). Unconfigured or unreachable sources fall back to the built-in fallback catalog in demo mode.
 
 6. **In-browser folder picker imports**:
    Calibre library (`metadata.opf`) and MP3 folder imports use the browser's directory/file picker APIs instead of server filesystem paths.
@@ -33,4 +33,4 @@ This ADR supersedes [ADR-0003](0003-sqlite-backups-and-google-drive-oauth.md) (S
 
 ## Later additions
 
-- Subsequent commits extended `src/services/MetadataSourceService.ts` and `src/services/SettingsService.ts` with an optional user-supplied **Comic Vine** API key for live Comic Series lookups, and `src/services/ImportService.ts` with **CBZ / CBR** folder scans (`cbz_folder`). See `src/services/` and `README.md` for current supported integrations.
+- Subsequent commits extended `src/services/MetadataSourceService.ts` and `src/services/SettingsService.ts` with an optional user-supplied **Comic Vine** API key for live Comic Series lookups, switched Video Game lookups to direct browser **Wikidata** queries (`origin=*`), and extended `src/services/ImportService.ts` with **CBZ / CBR** folder scans (`cbz_folder`). See `src/services/` and `README.md` for current supported integrations.

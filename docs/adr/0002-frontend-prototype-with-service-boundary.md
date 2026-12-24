@@ -5,4 +5,4 @@ Although Bookshelf Beaver targets a local self-hosted TypeScript stack (React + 
 ## Consequences
 
 - All persistence, metadata matching, and import parsing sit behind clean async service interfaces (`CollectionService`, `MetadataSourceService`, `ImportService`) so a Node + SQLite backend and real API/filesystem adapters can replace the mock implementations without rewriting UI components.
-- CSV parsing runs genuinely in-browser, while Calibre library imports, MP3 folder scans, and external Metadata Sources (TMDB, Open Library, IGDB, MusicBrainz) use rich interactive simulations with one-click sample datasets.
+- CSV parsing runs genuinely in-browser, while Calibre library imports, MP3 folder scans, and external Metadata Sources (TMDB, Open Library, Wikidata, MusicBrainz) use rich interactive simulations with one-click sample datasets.

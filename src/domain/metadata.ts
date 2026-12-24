@@ -620,3 +620,236 @@ export function mapComicVineResults(
     .filter((c): c is MetadataCandidate => c !== null)
     .sort((a, b) => b.confidence - a.confidence);
 }
+
+const WIKIDATA_COMMONS_FILE_BASE = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
+const WIKIDATA_MAX_LABEL_IDS = 50;
+const WIKIDATA_VIDEO_GAME_CLASS_IDS = new Set([
+  'Q7889', // video game
+  'Q7058673', // video game remake
+  'Q209163', // expansion pack
+  'Q171048', // downloadable content
+  'Q659563', // video game compilation
+  'Q21125433', // free-to-play video game
+  'Q1434304', // video game remaster
+  'Q24829', // browser game
+]);
+const WIKIDATA_GAME_DESCRIPTION_RE =
+  /\b(video\s*game|computer\s*game|action\s+role-playing|role-playing\s*game|action[- ]adventure\s+game|platform(?:er)?\s+game|first-person\s+shooter|real-time\s+strategy|metroidvania|roguelike|simulation\s+game)\b/i;
+
+export interface WikidataSearchPayload {
+  search?: Array<{
+    id?: string;
+    label?: string;
+    description?: string;
+  }>;
+}
+
+export interface WikidataSnak {
+  snaktype?: string;
+  datavalue?: {
+    type?: string;
+    value?:
+      | string
+      | {
+          id?: string;
+          time?: string;
+        };
+  };
+}
+
+export interface WikidataClaim {
+  mainsnak?: WikidataSnak;
+}
+
+export interface WikidataEntity {
+  id?: string;
+  labels?: Record<string, { language?: string; value?: string }>;
+  descriptions?: Record<string, { language?: string; value?: string }>;
+  claims?: Record<string, WikidataClaim[]>;
+}
+
+export interface WikidataEntitiesPayload {
+  entities?: Record<string, WikidataEntity>;
+}
+
+function getWikidataEntityIds(entity: WikidataEntity, property: string): string[] {
+  const claims = entity.claims?.[property] ?? [];
+  const ids: string[] = [];
+  for (const claim of claims) {
+    const value = claim.mainsnak?.datavalue?.value;
+    if (value && typeof value === 'object' && typeof value.id === 'string' && value.id) {
+      ids.push(value.id);
+    }
+  }
+  return ids;
+}
+
+function getWikidataStringClaim(entity: WikidataEntity, property: string): string | undefined {
+  const claims = entity.claims?.[property] ?? [];
+  for (const claim of claims) {
+    const value = claim.mainsnak?.datavalue?.value;
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
+function getWikidataEarliestYear(entity: WikidataEntity): number | undefined {
+  const claims = entity.claims?.P577 ?? [];
+  let earliest: number | undefined;
+  for (const claim of claims) {
+    const value = claim.mainsnak?.datavalue?.value;
+    if (value && typeof value === 'object' && typeof value.time === 'string') {
+      const normalized = value.time.replace(/^\+/, '');
+      const year = parseYear(normalized);
+      if (year !== undefined && (earliest === undefined || year < earliest)) {
+        earliest = year;
+      }
+    }
+  }
+  return earliest;
+}
+
+function resolveWikimediaImageUrl(filename?: string): string | undefined {
+  const trimmed = filename?.trim();
+  if (!trimmed) return undefined;
+  return `${WIKIDATA_COMMONS_FILE_BASE}${encodeURIComponent(trimmed.replace(/ /g, '_'))}?width=400`;
+}
+
+export function isWikidataVideoGameEntity(entity: WikidataEntity): boolean {
+  const instanceIds = getWikidataEntityIds(entity, 'P31');
+  if (instanceIds.some((id) => WIKIDATA_VIDEO_GAME_CLASS_IDS.has(id))) {
+    return true;
+  }
+  const description = entity.descriptions?.en?.value?.trim();
+  return Boolean(description && WIKIDATA_GAME_DESCRIPTION_RE.test(description));
+}
+
+export function collectWikidataLabelIds(
+  entities: WikidataEntity[],
+  limit = WIKIDATA_MAX_LABEL_IDS,
+): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const addId = (id: string) => {
+    if (ordered.length >= limit || seen.has(id)) return;
+    seen.add(id);
+    ordered.push(id);
+  };
+
+  // Prioritize developer/publisher labels before platforms/genres so key info always resolves.
+  for (const prop of ['P178', 'P123', 'P400', 'P136'] as const) {
+    for (const entity of entities) {
+      for (const id of getWikidataEntityIds(entity, prop)) {
+        addId(id);
+      }
+    }
+  }
+
+  return ordered;
+}
+
+export function extractWikidataLabelMap(
+  payload: WikidataEntitiesPayload,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const [id, entity] of Object.entries(payload.entities ?? {})) {
+    const label = entity.labels?.en?.value?.trim();
+    if (label) {
+      map[id] = label;
+    }
+  }
+  return map;
+}
+
+function resolveLabels(
+  entity: WikidataEntity,
+  property: string,
+  labelMap: Record<string, string>,
+): string[] {
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+  for (const id of getWikidataEntityIds(entity, property)) {
+    const label = labelMap[id];
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      resolved.push(label);
+    }
+  }
+  return resolved;
+}
+
+export function mapWikidataGameResults(
+  entities: WikidataEntity[],
+  labelMap: Record<string, string>,
+  query: string,
+  yearHint?: number,
+): MetadataCandidate[] {
+  const style = coverStyleForMediaType('game');
+
+  const mapped = entities
+    .map((entity): MetadataCandidate | null => {
+      const id = entity.id?.trim();
+      const title = entity.labels?.en?.value?.trim();
+      if (!id || !title) return null;
+
+      const year = getWikidataEarliestYear(entity);
+      const developers = resolveLabels(entity, 'P178', labelMap);
+      const publishers = resolveLabels(entity, 'P123', labelMap);
+      const platforms = resolveLabels(entity, 'P400', labelMap);
+      const genres = resolveLabels(entity, 'P136', labelMap);
+      const developer = developers.length > 0 ? developers.join(', ') : 'Unknown';
+      const publisher = publishers.length > 0 ? publishers.join(', ') : 'Unknown';
+      const synopsis = entity.descriptions?.en?.value?.trim() ?? '';
+      const coverImageUrl = resolveWikimediaImageUrl(
+        getWikidataStringClaim(entity, 'P18') ?? getWikidataStringClaim(entity, 'P154'),
+      );
+
+      const subtitleParts: string[] = [];
+      if (developers.length > 0) {
+        subtitleParts.push(developer);
+      }
+      if (platforms.length > 0) {
+        subtitleParts.push(platforms.slice(0, 3).join(', '));
+      }
+      const subtitle =
+        subtitleParts.length > 0
+          ? subtitleParts.join(' · ')
+          : `Wikidata Video Game${year ? ` · ${year}` : ''}`;
+
+      const base: MetadataCandidate = {
+        externalId: `wd-${id}`,
+        source: 'Wikidata',
+        mediaType: 'game',
+        title,
+        year,
+        confidence: 0.78,
+        subtitle,
+        ...style,
+        coverMonogram: buildMonogram(title),
+        ...(coverImageUrl ? { coverImageUrl } : {}),
+        metadata: buildDefaultMetadata('game', {
+          creator: developer,
+          publisher,
+          platforms,
+          genres,
+          synopsis,
+        }),
+      };
+
+      return finalizeConfidence(query, base, 0.78);
+    })
+    .filter((c): c is MetadataCandidate => c !== null)
+    .sort((a, b) => b.confidence - a.confidence);
+
+  if (yearHint !== undefined && Number.isFinite(yearHint)) {
+    const targetYear = Math.trunc(yearHint);
+    const yearMatches = mapped.filter((c) => c.year === targetYear);
+    if (yearMatches.length > 0) {
+      return yearMatches.slice(0, 8);
+    }
+  }
+
+  return mapped.slice(0, 8);
+}
