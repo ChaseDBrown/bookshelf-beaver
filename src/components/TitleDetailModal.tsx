@@ -9,7 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  MATCH_REVIEW_REASON_LABELS,
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
   formatIssueRanges,
@@ -30,6 +29,7 @@ import {
 import { CollectionService } from '../services/CollectionService';
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { GamePlatformSelect } from './GamePlatformSelect';
+import { MatchReviewBanner } from './MatchReviewBanner';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
@@ -370,162 +370,7 @@ export function TitleDetailModal({
         </div>
 
         <div className="modal-body">
-          {title.match.status !== 'matched' &&
-            ((title.match.reviewReasons && title.match.reviewReasons.length > 0) ||
-              title.match.sourceRow) && (
-              <div
-                className="panel"
-                role="region"
-                aria-label="Match review details"
-                style={{
-                  background: 'var(--surface-raised)',
-                  borderColor:
-                    title.match.status === 'unmatched' ? 'var(--danger)' : 'var(--warn)',
-                }}
-              >
-                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <h3 className="panel-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <AlertCircle
-                      size={14}
-                      style={{
-                        color:
-                          title.match.status === 'unmatched'
-                            ? 'var(--danger)'
-                            : 'var(--warn)',
-                      }}
-                    />
-                    {title.match.status === 'unmatched'
-                      ? 'Unmatched Import Source'
-                      : 'Match Needs Review'}
-                  </h3>
-                  {title.match.reviewReasons && title.match.reviewReasons.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {title.match.reviewReasons.map((reason) => (
-                        <span key={reason} className="badge badge-warn">
-                          {MATCH_REVIEW_REASON_LABELS[reason]}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {title.match.sourceRow && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns:
-                        title.match.status === 'needs_review'
-                          ? 'repeat(auto-fit, minmax(220px, 1fr))'
-                          : '1fr',
-                      gap: 12,
-                      fontSize: 13,
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: 'var(--bg-subtle)',
-                        border: '1px solid var(--border)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        Imported Source Row
-                      </div>
-                      <div style={{ fontWeight: 600 }}>
-                        {title.match.sourceRow.title}
-                        {title.match.sourceRow.year !== undefined
-                          ? ` (${title.match.sourceRow.year})`
-                          : ''}
-                      </div>
-                      {(title.match.sourceRow.creatorHint ||
-                        title.match.sourceRow.publisherHint ||
-                        title.match.sourceRow.isbnHint ||
-                        title.match.sourceRow.platformOrFormat) && (
-                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                          {[
-                            title.match.sourceRow.creatorHint,
-                            title.match.sourceRow.publisherHint,
-                            title.match.sourceRow.isbnHint
-                              ? `ISBN ${title.match.sourceRow.isbnHint}`
-                              : undefined,
-                            title.match.sourceRow.platformOrFormat,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                      )}
-                      {title.match.sourceRow.notes && (
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          {title.match.sourceRow.notes}
-                        </div>
-                      )}
-                      {title.match.sourceRow.rawSource && (
-                        <code
-                          style={{
-                            marginTop: 4,
-                            fontSize: 11.5,
-                            color: 'var(--text-secondary)',
-                            wordBreak: 'break-all',
-                          }}
-                        >
-                          {title.match.sourceRow.rawSource}
-                        </code>
-                      )}
-                    </div>
-
-                    {title.match.status === 'needs_review' && (
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          background: 'var(--bg-subtle)',
-                          border: '1px solid var(--border)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 4,
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.04em',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          Matched Candidate
-                        </div>
-                        <div style={{ fontWeight: 600 }}>
-                          {title.title}
-                          {title.year !== undefined ? ` (${title.year})` : ''}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                          {title.match.source && (
-                            <MetadataSourceBadge source={title.match.source} />
-                          )}
-                          {title.match.confidence !== undefined
-                            ? ` · ${Math.round(title.match.confidence * 100)}% confidence`
-                            : ''}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+          <MatchReviewBanner title={title} />
 
           {/* Match / Fix Match Drawer inline */}
           {showMatchDrawer && (
