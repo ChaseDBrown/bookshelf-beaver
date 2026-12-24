@@ -148,4 +148,33 @@ describe('SettingsService', () => {
     expect(SettingsService.isDemoMode()).toBe(true);
     expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
   });
+
+  it('defaults sort preference to default ascending and persists valid sort preferences', () => {
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+
+    const saved = SettingsService.saveSortPreference({ field: 'year', direction: 'desc' });
+    expect(saved).toEqual({ field: 'year', direction: 'desc' });
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'year', direction: 'desc' });
+    expect(JSON.parse(globalThis.localStorage.getItem('bookshelf-beaver:sort') ?? '{}')).toEqual({
+      field: 'year',
+      direction: 'desc',
+    });
+  });
+
+  it('falls back to default ascending when stored sort preference is invalid or corrupted', () => {
+    globalThis.localStorage.setItem('bookshelf-beaver:sort', '{not-json');
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+
+    globalThis.localStorage.setItem(
+      'bookshelf-beaver:sort',
+      JSON.stringify({ field: 'unknown', direction: 'desc' }),
+    );
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+
+    globalThis.localStorage.setItem(
+      'bookshelf-beaver:sort',
+      JSON.stringify({ field: 'title', direction: 'sideways' }),
+    );
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+  });
 });

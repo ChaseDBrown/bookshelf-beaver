@@ -22,9 +22,11 @@ import {
   collectPlatformOptions,
   filterTitles,
   scopeTitlesByNav,
+  sortTitles,
   type ActiveNav,
   type MatchFilter,
   type OwnershipFilter,
+  type SortPreference,
 } from './domain/collectionQueries';
 import {
   MEDIA_TYPE_META,
@@ -79,6 +81,7 @@ export function App() {
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('all');
   const [platformFilter, setPlatformFilter] = useState('all');
   const [matchFilter, setMatchFilter] = useState<MatchFilter>('all');
+  const [sort, setSort] = useState<SortPreference>(() => SettingsService.getSortPreference());
   const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   const [selectedTitleId, setSelectedTitleId] = useState<string | null>(null);
@@ -121,6 +124,10 @@ export function App() {
     document.documentElement.setAttribute('data-theme', theme);
     SettingsService.saveTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    SettingsService.saveSortPreference(sort);
+  }, [sort]);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -245,6 +252,11 @@ export function App() {
         searchQuery,
       }),
     [scopedTitles, ownershipFilter, platformFilter, matchFilter, searchQuery],
+  );
+
+  const sortedTitles = useMemo(
+    () => sortTitles(filteredTitles, sort),
+    [filteredTitles, sort],
   );
 
   const hasActiveFilters =
@@ -587,7 +599,7 @@ export function App() {
             <CollectionView
               heading={collectionHeading}
               subtitle={collectionSubtitle}
-              titles={filteredTitles}
+              titles={sortedTitles}
               allPlatforms={allPlatforms}
               lists={lists}
               ownershipFilter={ownershipFilter}
@@ -596,6 +608,8 @@ export function App() {
               onPlatformFilterChange={setPlatformFilter}
               matchFilter={matchFilter}
               onMatchFilterChange={setMatchFilter}
+              sort={sort}
+              onSortChange={setSort}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onClearFilters={clearFilters}

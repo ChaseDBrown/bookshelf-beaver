@@ -1,5 +1,8 @@
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   LayoutGrid,
   List as ListIcon,
@@ -22,10 +25,21 @@ import {
   getTitlePrimaryCreator,
   type MatchFilter,
   type OwnershipFilter,
+  type SortField,
+  type SortPreference,
 } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 
 export type ViewMode = 'grid' | 'list';
+
+const SORT_OPTIONS: { value: SortField; label: string }[] = [
+  { value: 'default', label: 'Default / Added' },
+  { value: 'title', label: 'Title' },
+  { value: 'year', label: 'Year' },
+  { value: 'creator', label: 'Creator' },
+  { value: 'type', label: 'Type' },
+  { value: 'match', label: 'Match Status' },
+];
 
 export function CollectionView({
   heading,
@@ -39,6 +53,8 @@ export function CollectionView({
   onPlatformFilterChange,
   matchFilter,
   onMatchFilterChange,
+  sort,
+  onSortChange,
   viewMode,
   onViewModeChange,
   onClearFilters,
@@ -59,6 +75,8 @@ export function CollectionView({
   onPlatformFilterChange: (v: string) => void;
   matchFilter: MatchFilter;
   onMatchFilterChange: (v: MatchFilter) => void;
+  sort: SortPreference;
+  onSortChange: (v: SortPreference) => void;
   viewMode: ViewMode;
   onViewModeChange: (v: ViewMode) => void;
   onClearFilters: () => void;
@@ -68,6 +86,42 @@ export function CollectionView({
   onOpenImport: () => void;
   activeMediaType?: MediaType;
 }) {
+  const handleToggleSortDirection = () => {
+    onSortChange({
+      ...sort,
+      direction: sort.direction === 'asc' ? 'desc' : 'asc',
+    });
+  };
+
+  const handleHeaderSort = (field: SortField) => {
+    if (sort.field === field) {
+      handleToggleSortDirection();
+    } else {
+      onSortChange({ field, direction: 'asc' });
+    }
+  };
+
+  const renderSortHeader = (field: SortField, label: string) => {
+    const active = sort.field === field;
+    const ariaSort = active
+      ? sort.direction === 'asc'
+        ? 'ascending'
+        : 'descending'
+      : 'none';
+    const Icon = !active ? ArrowUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <th aria-sort={ariaSort}>
+        <button
+          type="button"
+          className={`sort-header-btn ${active ? 'active' : ''}`}
+          onClick={() => handleHeaderSort(field)}
+        >
+          <span>{label}</span>
+          <Icon size={12} className="sort-header-icon" aria-hidden="true" />
+        </button>
+      </th>
+    );
+  };
   return (
     <>
       <div className="page-header">
@@ -144,6 +198,31 @@ export function CollectionView({
         </div>
 
         <div className="filter-group">
+          <div className="sort-control">
+            <select
+              className="select-pill"
+              value={sort.field}
+              onChange={(e) =>
+                onSortChange({ ...sort, field: e.target.value as SortField })
+              }
+              aria-label="Sort by"
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  Sort: {option.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="sort-dir-btn"
+              onClick={handleToggleSortDirection}
+              aria-label={`Sort direction: ${sort.direction === 'asc' ? 'ascending' : 'descending'}. Click to switch to ${sort.direction === 'asc' ? 'descending' : 'ascending'}.`}
+              title={sort.direction === 'asc' ? 'Ascending (click for descending)' : 'Descending (click for ascending)'}
+            >
+              {sort.direction === 'asc' ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+            </button>
+          </div>
           <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
             {titles.length} {titles.length === 1 ? 'Title' : 'Titles'}
           </span>
@@ -264,12 +343,12 @@ export function CollectionView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Title</th>
-                <th>Type</th>
-                <th>Creator</th>
-                <th>Year</th>
+                {renderSortHeader('title', 'Title')}
+                {renderSortHeader('type', 'Type')}
+                {renderSortHeader('creator', 'Creator')}
+                {renderSortHeader('year', 'Year')}
                 <th>Holdings & Platforms</th>
-                <th>Match</th>
+                {renderSortHeader('match', 'Match')}
                 <th>Lists</th>
               </tr>
             </thead>

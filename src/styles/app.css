@@ -632,6 +632,35 @@ button {
   border-color: var(--accent);
 }
 
+.sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sort-dir-btn {
+  height: 32px;
+  width: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.sort-dir-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong, var(--accent));
+}
+
+.sort-dir-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .segmented {
   display: inline-flex;
   padding: 2px;
@@ -827,6 +856,44 @@ button {
   border-bottom: 1px solid var(--border);
   background: var(--bg-subtle);
   white-space: nowrap;
+}
+
+.sort-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.sort-header-btn:hover {
+  color: var(--text);
+}
+
+.sort-header-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.sort-header-btn.active {
+  color: var(--text);
+}
+
+.sort-header-icon {
+  opacity: 0.45;
+  flex-shrink: 0;
+}
+
+.sort-header-btn.active .sort-header-icon {
+  opacity: 1;
+  color: var(--accent);
 }
 
 .data-table td {
