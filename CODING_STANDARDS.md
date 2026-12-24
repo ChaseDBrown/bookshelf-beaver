@@ -13,7 +13,6 @@ Judgement-call standards for code review. Mechanical rules live in `scripts/chec
 - Prefer CSS classes and theme variables from `src/styles/app.css` and `src/styles/themes.css` over repeated inline `style={{ ... }}` objects or raw hex colors.
 - Split modals once they combine multiple independent workflows (for example, local I/O, OAuth state, and remote file browsing) into focused subcomponents or hooks.
 - Validate untrusted external/file inputs before mutating IndexedDB; capture a Safety Snapshot before destructive Restores.
-- Check `event.origin` on `window.addEventListener('message', ...)` handlers and pair `postMessage` with an explicit origin.
 
 ## Domain vocabulary
 
