@@ -87,6 +87,37 @@ test('searches Video Games by platform and filters by ownership and match status
   await expect(page.getByRole('row', { name: /Hades/ })).toHaveCount(0);
 });
 
+test('resets filters when navigating to another sidebar section and preserves them when re-clicking active section', async ({
+  page,
+}) => {
+  const sidebar = page.getByRole('complementary');
+  const search = page.getByPlaceholder(/Search titles, directors, authors, writers, runs, platforms/i);
+  const ownership = page.getByRole('group', { name: 'Ownership filter' });
+  const matchSelect = page.getByLabel('Match status filter');
+
+  await sidebar.getByRole('button', { name: /^Video Games\b/ }).click();
+  await expect(page.getByRole('heading', { name: 'Video Games' })).toBeVisible();
+
+  await search.fill('Chrono');
+  await ownership.getByRole('button', { name: 'Both' }).click();
+  await matchSelect.selectOption('needs_review');
+  await expect(page.getByRole('row', { name: /Chrono Trigger/ })).toBeVisible();
+
+  // Re-clicking the active section preserves current filters.
+  await sidebar.getByRole('button', { name: /^Video Games\b/ }).click();
+  await expect(search).toHaveValue('Chrono');
+  await expect(ownership.getByRole('button', { name: 'Both' })).toHaveClass(/active/);
+  await expect(matchSelect).toHaveValue('needs_review');
+
+  // Switching to a different sidebar section resets all filters.
+  await sidebar.getByRole('button', { name: /^Movies\b/ }).click();
+  await expect(page.getByRole('heading', { name: 'Movies' })).toBeVisible();
+  await expect(search).toHaveValue('');
+  await expect(ownership.getByRole('button', { name: 'All' })).toHaveClass(/active/);
+  await expect(matchSelect).toHaveValue('all');
+  await expect(page.getByRole('row', { name: /Dune: Part Two/ })).toBeVisible();
+});
+
 test('Add Title accepts simultaneous Physical and Digital holdings and editable Shelf', async ({
   page,
 }) => {

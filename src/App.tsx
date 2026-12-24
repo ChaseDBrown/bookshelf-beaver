@@ -65,6 +65,21 @@ const MEDIA_NAV: { type: MediaType; icon: typeof Film }[] = [
   { type: 'music', icon: Disc3 },
 ];
 
+function isSameNav(a: ActiveNav, b: ActiveNav): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'home':
+    case 'all':
+      return true;
+    case 'media':
+      return a.mediaType === (b as { kind: 'media'; mediaType: MediaType }).mediaType;
+    case 'list':
+      return a.listId === (b as { kind: 'list'; listId: string }).listId;
+    case 'shelf':
+      return a.shelfName === (b as { kind: 'shelf'; shelfName: string }).shelfName;
+  }
+}
+
 export function App() {
   const [titles, setTitles] = useState<Title[]>([]);
   const [lists, setLists] = useState<List[]>([]);
@@ -192,7 +207,7 @@ export function App() {
     if (!ok) return;
     setNewListName('');
     setAddingList(false);
-    setNav({ kind: 'list', listId: list.id });
+    navigateTo({ kind: 'list', listId: list.id });
     notify(`Created List "${list.name}"`);
   };
 
@@ -205,7 +220,7 @@ export function App() {
     }
     setNewShelfName('');
     setAddingShelf(false);
-    setNav({ kind: 'shelf', shelfName: trimmed });
+    navigateTo({ kind: 'shelf', shelfName: trimmed });
     notify(`Created Shelf "${trimmed}"`);
   };
 
@@ -216,7 +231,7 @@ export function App() {
     setLists([]);
     setShelves([]);
     setSelectedTitleId(null);
-    setNav({ kind: 'home' });
+    navigateTo({ kind: 'home' });
     setDemoMode(false);
     setShowStartFreshModal(false);
     notify('Cleared collection and left demo mode');
@@ -268,6 +283,12 @@ export function App() {
     setPlatformFilter('all');
     setMatchFilter('all');
     setSearchQuery('');
+  };
+
+  const navigateTo = (next: ActiveNav) => {
+    if (isSameNav(nav, next)) return;
+    setNav(next);
+    clearFilters();
   };
 
   const selectedTitle = titles.find((t) => t.id === selectedTitleId) ?? null;
@@ -330,7 +351,7 @@ export function App() {
         <nav className="nav-section" aria-label="Primary navigation">
           <button
             className={`nav-item ${nav.kind === 'home' ? 'active' : ''}`}
-            onClick={() => setNav({ kind: 'home' })}
+            onClick={() => navigateTo({ kind: 'home' })}
           >
             <span className="nav-item-left">
               <Home size={16} />
@@ -339,10 +360,7 @@ export function App() {
           </button>
           <button
             className={`nav-item ${nav.kind === 'all' ? 'active' : ''}`}
-            onClick={() => {
-              setNav({ kind: 'all' });
-              setPlatformFilter('all');
-            }}
+            onClick={() => navigateTo({ kind: 'all' })}
           >
             <span className="nav-item-left">
               <Layers size={16} />
@@ -363,10 +381,7 @@ export function App() {
               <button
                 key={type}
                 className={`nav-item ${active ? 'active' : ''}`}
-                onClick={() => {
-                  setNav({ kind: 'media', mediaType: type });
-                  setPlatformFilter('all');
-                }}
+                onClick={() => navigateTo({ kind: 'media', mediaType: type })}
               >
                 <span className="nav-item-left">
                   <Icon size={16} />
@@ -417,10 +432,7 @@ export function App() {
               <button
                 key={shelf}
                 className={`nav-item ${active ? 'active' : ''}`}
-                onClick={() => {
-                  setNav({ kind: 'shelf', shelfName: shelf });
-                  setPlatformFilter('all');
-                }}
+                onClick={() => navigateTo({ kind: 'shelf', shelfName: shelf })}
               >
                 <span className="nav-item-left">
                   <BookOpen size={14} style={{ opacity: 0.7 }} />
@@ -469,10 +481,7 @@ export function App() {
               <button
                 key={list.id}
                 className={`nav-item ${active ? 'active' : ''}`}
-                onClick={() => {
-                  setNav({ kind: 'list', listId: list.id });
-                  setPlatformFilter('all');
-                }}
+                onClick={() => navigateTo({ kind: 'list', listId: list.id })}
               >
                 <span className="nav-item-left">
                   <span className="shelf-dot" style={{ background: list.color }} />
@@ -579,9 +588,7 @@ export function App() {
             <DashboardView
               titles={titles}
               onNavigate={(target) => {
-                if (target === 'all') setNav({ kind: 'all' });
-                else setNav({ kind: 'media', mediaType: target });
-                clearFilters();
+                navigateTo(target === 'all' ? { kind: 'all' } : { kind: 'media', mediaType: target });
               }}
               onSelectTitle={(t) => setSelectedTitleId(t.id)}
               onOpenImport={() => setShowImportModal(true)}
