@@ -29,6 +29,7 @@ import {
 import { CollectionService } from '../services/CollectionService';
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { GamePlatformSelect } from './GamePlatformSelect';
+import { MatchReviewBanner } from './MatchReviewBanner';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
@@ -300,11 +301,16 @@ export function TitleDetailModal({
       tvMeta && tvMeta.totalSeasons > 0
         ? expandAllSeasonsHoldings(title.holdings, tvMeta.totalSeasons)
         : title.holdings;
+    const {
+      reviewReasons: _clearedReasons,
+      sourceRow: _clearedSource,
+      ...restMatch
+    } = title.match;
     onUpdate({
       ...title,
       holdings: nextHoldings,
       match: {
-        ...title.match,
+        ...restMatch,
         status: 'matched',
         source: title.match.source ?? MEDIA_TYPE_META[title.mediaType].source,
         confidence: 1,
@@ -364,6 +370,8 @@ export function TitleDetailModal({
         </div>
 
         <div className="modal-body">
+          <MatchReviewBanner title={title} />
+
           {/* Match / Fix Match Drawer inline */}
           {showMatchDrawer && (
             <div

@@ -574,3 +574,37 @@ test('modals only close on backdrop click when press and release are both outsid
     page.getByRole('button', { name: 'Settings' }).click(),
   );
 });
+
+test('displays import source row and review reasons for Needs Review items and clears them on Confirm Match', async ({
+  page,
+}) => {
+  await page.getByRole('banner').getByRole('button', { name: 'Import', exact: true }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import Media' });
+
+  const csv = ['title,year,kind,format', 'Arrival,1999,physical,Blu-ray'].join('\n');
+  await importDialog.locator('input[type="file"][accept=".csv,text/csv"]').setInputFiles({
+    name: 'movies.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+
+  const arrivalImportRow = importDialog.getByRole('row', { name: /Arrival/ });
+  await expect(arrivalImportRow.getByText(/· Review/)).toBeVisible();
+  await importDialog.getByRole('button', { name: 'Review Summary' }).click();
+  await importDialog.getByRole('button', { name: 'Import 1 Item' }).click();
+
+  await page.getByRole('complementary').getByRole('button', { name: /^Movies\b/ }).click();
+  await page.getByRole('row', { name: /Arrival/ }).click();
+
+  const detailDialog = page.getByRole('dialog');
+  const reviewBanner = detailDialog.getByRole('region', { name: 'Match review details' });
+  await expect(reviewBanner).toBeVisible();
+  await expect(reviewBanner.getByText('Year mismatch')).toBeVisible();
+  await expect(reviewBanner.getByText('Arrival (1999)')).toBeVisible();
+  await expect(reviewBanner.getByText('Arrival,1999,physical,Blu-ray')).toBeVisible();
+  await expect(reviewBanner.getByText('Arrival (2016)')).toBeVisible();
+
+  await detailDialog.getByRole('button', { name: 'Confirm Match' }).click();
+  await expect(reviewBanner).toHaveCount(0);
+  await expect(detailDialog.getByText(/Matched/)).toBeVisible();
+});

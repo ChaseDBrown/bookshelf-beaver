@@ -103,12 +103,18 @@ export function ImportWizardModal({
 
     void ImportService.matchImportedRowsWithTmdb(draftRows, {
       signal: controller.signal,
-      onGroupResult: ({ rowIds, candidate, completed, total }) => {
+      onGroupResult: ({ rowIds, candidate, reviewReasons, completed, total }) => {
         if (controller.signal.aborted) return;
         const idSet = new Set(rowIds);
         setRows((prev) =>
           prev.map((row) =>
-            idSet.has(row.id) ? { ...row, autoMatchCandidate: candidate } : row,
+            idSet.has(row.id)
+              ? {
+                  ...row,
+                  autoMatchCandidate: candidate,
+                  autoMatchReviewReasons: reviewReasons,
+                }
+              : row,
           ),
         );
         setMatchProgress({ completed, total, running: completed < total });
@@ -484,10 +490,17 @@ export function ImportWizardModal({
                                 Existing: {row.existingTitleName}
                               </span>
                             ) : row.autoMatchCandidate ? (
-                              <span className="badge badge-physical">
+                              <span
+                                className={`badge ${
+                                  row.autoMatchReviewReasons?.length
+                                    ? 'badge-warn'
+                                    : 'badge-physical'
+                                }`}
+                              >
                                 <CheckCircle2 size={11} />
                                 <MetadataSourceBadge source={row.autoMatchCandidate.source} /> (
                                 {Math.round(row.autoMatchCandidate.confidence * 100)}%)
+                                {row.autoMatchReviewReasons?.length ? ' · Review' : ''}
                               </span>
                             ) : (
                               <span className="badge badge-warn">Unmatched (manual later)</span>

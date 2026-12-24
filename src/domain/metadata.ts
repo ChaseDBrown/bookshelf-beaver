@@ -4,12 +4,22 @@ import {
   coverStyleForMediaType,
 } from './title';
 import type {
+  MatchReviewReason,
   MediaType,
   MetadataCandidate,
   MetadataSourceName,
   TvMetadata,
 } from './types';
 import { MEDIA_TYPE_META } from './types';
+
+export const AUTO_MATCH_MIN_CONFIDENCE = 0.7;
+export const AUTO_MATCH_REVIEW_THRESHOLD = 0.85;
+export const AUTO_MATCH_TIE_DELTA = 0.05;
+
+export interface AutoMatchEvaluation {
+  candidate?: MetadataCandidate;
+  reviewReasons: MatchReviewReason[];
+}
 
 export type MetadataSearchMode = 'live' | 'fallback';
 
@@ -36,14 +46,22 @@ export function parseYear(value?: string | number | null): number | undefined {
   return undefined;
 }
 
+export function normalizeForMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/^(the|a|an)\s+/, '');
+}
+
 export function scoreMatch(
   query: string,
   candidate: Pick<MetadataCandidate, 'title' | 'subtitle' | 'confidence'>,
 ): number {
-  const q = query.trim().toLowerCase();
+  const q = normalizeForMatch(query);
   if (!q) return candidate.confidence;
-  const title = candidate.title.toLowerCase();
-  const subtitle = candidate.subtitle.toLowerCase();
+  const title = normalizeForMatch(candidate.title);
+  const subtitle = normalizeForMatch(candidate.subtitle);
   if (title === q) return 0.99;
   if (title.includes(q)) return 0.94;
   if (q.includes(title)) return 0.9;
@@ -54,21 +72,86 @@ export function scoreMatch(
   return 0;
 }
 
+export function evaluateAutoMatch(
+  query: string,
+  candidates: MetadataCandidate[],
+  options: {
+    year?: number;
+    mediaType?: MediaType;
+    /** Score candidates with scoreMatch instead of trusting candidate.confidence */
+    rescore?: boolean;
+  } = {},
+): AutoMatchEvaluation {
+  const pool = options.mediaType
+    ? candidates.filter((c) => c.mediaType === options.mediaType)
+    : candidates;
+
+  const eligible = pool
+    .map((candidate) => {
+      const confidence = options.rescore ? scoreMatch(query, candidate) : candidate.confidence;
+      return { ...candidate, confidence };
+    })
+    .filter((c) => c.confidence >= AUTO_MATCH_MIN_CONFIDENCE)
+    .sort((a, b) => b.confidence - a.confidence);
+
+  if (eligible.length === 0) {
+    return { reviewReasons: [] };
+  }
+
+  const topScore = eligible[0].confidence;
+  const closeCandidates = eligible.filter(
+    (c) => topScore - c.confidence <= AUTO_MATCH_TIE_DELTA,
+  );
+
+  let selected = eligible[0];
+  let tieResolvedByYear = false;
+
+  if (options.year !== undefined && closeCandidates.length > 1) {
+    const yearMatches = closeCandidates.filter(
+      (c) => c.year !== undefined && Math.abs(c.year - options.year!) <= 1,
+    );
+    if (yearMatches.length === 1) {
+      selected = yearMatches[0];
+      tieResolvedByYear = true;
+    }
+  }
+
+  const reviewReasons: MatchReviewReason[] = [];
+
+  if (!tieResolvedByYear && closeCandidates.length > 1) {
+    reviewReasons.push('ambiguous_match');
+  }
+  if (selected.confidence < AUTO_MATCH_REVIEW_THRESHOLD) {
+    reviewReasons.push('low_confidence');
+  }
+  if (
+    options.year !== undefined &&
+    selected.year !== undefined &&
+    Math.abs(selected.year - options.year) > 1
+  ) {
+    reviewReasons.push('year_mismatch');
+  }
+
+  const nq = normalizeForMatch(query);
+  const nt = normalizeForMatch(selected.title);
+  if (nq && nt && nq !== nt && (nt.includes(nq) || nq.includes(nt))) {
+    reviewReasons.push('substring_match');
+  }
+
+  return { candidate: selected, reviewReasons };
+}
+
 export function findBestMatch(
   catalog: MetadataCandidate[],
   title: string,
   mediaType: MediaType,
+  year?: number,
 ): MetadataCandidate | undefined {
-  const q = title.trim().toLowerCase();
-  const candidates = catalog.filter((c) => c.mediaType === mediaType);
-  let best: { candidate: MetadataCandidate; score: number } | undefined;
-  for (const candidate of candidates) {
-    const score = scoreMatch(q, candidate);
-    if (score >= 0.7 && (!best || score > best.score)) {
-      best = { candidate: { ...candidate, confidence: score }, score };
-    }
-  }
-  return best?.candidate;
+  return evaluateAutoMatch(title, catalog, {
+    mediaType,
+    year,
+    rescore: true,
+  }).candidate;
 }
 
 export function searchFallbackCatalog(

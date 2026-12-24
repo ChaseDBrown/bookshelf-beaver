@@ -1565,3 +1565,91 @@ button {
   line-height: 1.35;
   color: var(--text-muted);
 }
+
+/* Match Review Banner */
+.match-review-panel {
+  background: var(--surface-raised);
+}
+
+.match-review-panel--warn {
+  border-color: var(--warn);
+}
+
+.match-review-panel--unmatched {
+  border-color: var(--danger);
+}
+
+.match-review-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.match-review-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.match-review-icon--warn {
+  color: var(--warn);
+}
+
+.match-review-icon--unmatched {
+  color: var(--danger);
+}
+
+.match-review-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.match-review-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.match-review-grid--split {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.match-review-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.match-review-card-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.match-review-card-title {
+  font-weight: 600;
+}
+
+.match-review-card-meta {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.match-review-card-notes {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.match-review-raw {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
