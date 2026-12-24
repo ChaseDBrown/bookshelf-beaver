@@ -23,6 +23,7 @@ import { CollectionService } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
 import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 export function TitleDetailModal({
   title,
@@ -43,6 +44,7 @@ export function TitleDetailModal({
   onDelete: (id: string) => void;
   onNotify: (msg: string) => void;
 }) {
+  const { titleId, dialogRef } = useModalDialog(onClose);
   const [showAddHolding, setShowAddHolding] = useState(false);
   const [newKind, setNewKind] = useState<HoldingKind>('digital');
   const [newPlatform, setNewPlatform] = useState(
@@ -168,7 +170,15 @@ export function TitleDetailModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-card wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="badge badge-neutral">
@@ -297,7 +307,7 @@ export function TitleDetailModal({
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
               <div>
-                <h2 className="detail-heading">{title.title}</h2>
+                <h2 id={titleId} className="detail-heading">{title.title}</h2>
                 <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
                   {title.year ?? 'Year unknown'} · {getTitlePrimaryCreator(title)}
                   {title.metadata.rating ? ` · ★ ${title.metadata.rating.toFixed(1)}` : ''}

@@ -11,6 +11,7 @@ import { CollectionService, generateId } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { PosterArt } from './MediaHelpers';
 import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
 
@@ -27,6 +28,7 @@ export function AddTitleModal({
   onClose: () => void;
   onCreate: (title: Title) => void;
 }) {
+  const { titleId, dialogRef } = useModalDialog(onClose);
   const [tab, setTab] = useState<'search' | 'manual'>('search');
   const [mediaType, setMediaType] = useState<MediaType>(defaultMediaType);
 
@@ -200,9 +202,17 @@ export function AddTitleModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2 className="modal-title">Add Title</h2>
+          <h2 id={titleId} className="modal-title">Add Title</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>

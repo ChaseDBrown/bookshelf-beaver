@@ -881,6 +881,10 @@ button {
   animation: slideUp 180ms ease;
 }
 
+.modal-card:focus {
+  outline: none;
+}
+
 .modal-card.wide {
   width: min(1020px, 100%);
 }

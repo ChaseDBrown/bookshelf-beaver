@@ -21,6 +21,7 @@ import {
 } from '../domain/types';
 import { CollectionService, generateId } from '../services/CollectionService';
 import { IMPORT_SOURCE_PRESETS, ImportService } from '../services/ImportService';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 function getSourceIcon(kind: ImportSourceKind) {
   if (kind === 'calibre_library') return <BookMarked size={18} />;
@@ -37,6 +38,7 @@ export function ImportWizardModal({
   onClose: () => void;
   onCommit: (nextTitles: Title[], summary: string) => void;
 }) {
+  const { titleId, dialogRef } = useModalDialog(onClose);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [sourceKind, setSourceKind] = useState<ImportSourceKind>('movies_tv_csv');
   const [rows, setRows] = useState<ImportDraftRow[]>([]);
@@ -194,10 +196,18 @@ export function ImportWizardModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-card wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Import Media</h2>
+            <h2 id={titleId} className="modal-title">Import Media</h2>
             <div className="stepper" style={{ marginTop: 4 }}>
               <span className={`step-dot ${step === 1 ? 'active' : 'done'}`}>
                 1. Source
