@@ -238,6 +238,29 @@ export function buildApp(options: BuildAppOptions = {}) {
       .send(buffer);
   });
 
+  const handleBackupError = (
+    reply: import('fastify').FastifyReply,
+    err: unknown,
+    fallback: string,
+  ) => {
+    if (err instanceof GoogleDriveError || err instanceof BackupError) {
+      return reply.code(err.statusCode).send({ error: err.message });
+    }
+    const msg = err instanceof Error ? err.message : fallback;
+    return reply.code(500).send({ error: msg });
+  };
+
+  const restoreFromBuffer = (buffer: Buffer) => {
+    const validated = validateBackupBuffer(buffer);
+    const safetySnapshot = saveSafetySnapshot(repo);
+    const collection = repo.replaceCollection(validated.collection);
+    return {
+      collection,
+      counts: validated.counts,
+      safetySnapshot,
+    };
+  };
+
   app.post('/api/backup/restore/inspect', async (req, reply) => {
     const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     try {
@@ -247,42 +270,21 @@ export function buildApp(options: BuildAppOptions = {}) {
         sizeBytes: validated.sizeBytes,
       };
     } catch (err) {
-      if (err instanceof BackupError) {
-        return reply.code(err.statusCode).send({ error: err.message });
-      }
-      const msg = err instanceof Error ? err.message : 'Invalid backup file.';
-      return reply.code(400).send({ error: msg });
+      return handleBackupError(reply, err, 'Invalid backup file.');
     }
   });
 
   app.post('/api/backup/restore', async (req, reply) => {
     const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     try {
-      const validated = validateBackupBuffer(buffer);
-      const safetySnapshot = saveSafetySnapshot(repo);
-      const collection = repo.replaceCollection(validated.collection);
-      return {
-        collection,
-        counts: validated.counts,
-        safetySnapshot,
-      };
+      return restoreFromBuffer(buffer);
     } catch (err) {
-      if (err instanceof BackupError) {
-        return reply.code(err.statusCode).send({ error: err.message });
-      }
-      const msg = err instanceof Error ? err.message : 'Failed to restore backup.';
-      return reply.code(400).send({ error: msg });
+      return handleBackupError(reply, err, 'Failed to restore backup.');
     }
   });
 
   // Google Drive Backup & Restore
-  const handleDriveError = (reply: import('fastify').FastifyReply, err: unknown, fallback: string) => {
-    if (err instanceof GoogleDriveError || err instanceof BackupError) {
-      return reply.code(err.statusCode).send({ error: err.message });
-    }
-    const msg = err instanceof Error ? err.message : fallback;
-    return reply.code(500).send({ error: msg });
-  };
+  const handleDriveError = handleBackupError;
 
   app.get('/api/gdrive/status', async () => {
     return gdriveService.getStatus();
@@ -414,14 +416,7 @@ export function buildApp(options: BuildAppOptions = {}) {
     async (req, reply) => {
       try {
         const buffer = await gdriveService.downloadBackup(req.params.fileId);
-        const validated = validateBackupBuffer(buffer);
-        const safetySnapshot = saveSafetySnapshot(repo);
-        const collection = repo.replaceCollection(validated.collection);
-        return {
-          collection,
-          counts: validated.counts,
-          safetySnapshot,
-        };
+        return restoreFromBuffer(buffer);
       } catch (err) {
         return handleDriveError(reply, err, 'Failed to restore Google Drive Backup.');
       }

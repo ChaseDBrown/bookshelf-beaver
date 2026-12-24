@@ -111,7 +111,9 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
   }, [refreshDriveStatus]);
 
   useEffect(() => {
+    const allowedOrigins = new Set([window.location.origin, 'http://127.0.0.1:3001', 'http://localhost:3001']);
     const handleMessage = (event: MessageEvent) => {
+      if (!allowedOrigins.has(event.origin)) return;
       if (event.data && typeof event.data === 'object' && event.data.type === 'gdrive-connected') {
         void refreshDriveStatus();
         onNotify('Connected to Google Drive');
@@ -673,6 +675,11 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
                     </button>
                   )}
                 </div>
+                {!driveStatus.folder && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    Choose a Google Drive folder above before creating or listing Backups.
+                  </div>
+                )}
 
                 {/* Drive Backup List */}
                 {driveStatus.folder && (

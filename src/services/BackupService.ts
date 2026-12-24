@@ -1,42 +1,18 @@
+import type {
+  BackupCounts,
+  BackupPreview,
+  DriveBackupFile,
+  DriveFolder,
+  GoogleDriveStatus,
+} from '../domain/backup';
 import type { CollectionState } from './CollectionService';
 
-export interface BackupCounts {
-  titles: number;
-  holdings: number;
-  lists: number;
-  shelves: number;
-}
-
-export interface BackupPreview {
-  counts: BackupCounts;
-  sizeBytes: number;
-}
+export type { BackupCounts, BackupPreview, DriveBackupFile, DriveFolder, GoogleDriveStatus };
 
 export interface RestoreResult {
   collection: CollectionState;
   counts: BackupCounts;
   safetySnapshot: string | null;
-}
-
-export interface GoogleDriveStatus {
-  configured: boolean;
-  connected: boolean;
-  email?: string;
-  folder?: { id: string; name: string };
-  missingEnv?: string[];
-}
-
-export interface DriveFolder {
-  id: string;
-  name: string;
-  parents?: string[];
-}
-
-export interface DriveBackupFile {
-  id: string;
-  name: string;
-  modifiedTime: string;
-  size: number;
 }
 
 async function parseErrorMessage(res: Response, fallback: string): Promise<string> {

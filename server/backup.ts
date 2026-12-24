@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readCollectionFromDatabase, type CollectionState } from './db';
+import type { BackupCounts, BackupPreview } from '../src/domain/backup';
+
+export type { BackupCounts, BackupPreview };
 
 export const MAX_BACKUP_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 const SQLITE_MAGIC_HEADER = Buffer.from('SQLite format 3\0', 'ascii');
@@ -22,18 +25,6 @@ export class BackupError extends Error {
     this.name = 'BackupError';
     this.statusCode = statusCode;
   }
-}
-
-export interface BackupCounts {
-  titles: number;
-  holdings: number;
-  lists: number;
-  shelves: number;
-}
-
-export interface BackupPreview {
-  counts: BackupCounts;
-  sizeBytes: number;
 }
 
 export interface ValidatedBackup extends BackupPreview {

@@ -6,4 +6,5 @@ test-results
 playwright-report
 blob-report
 /data/
+gdrive-credentials.json
 .vite

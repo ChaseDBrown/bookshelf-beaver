@@ -2,6 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAX_BACKUP_SIZE_BYTES } from './backup';
+import type {
+  DriveBackupFile,
+  DriveFolder,
+  GoogleDriveStatus,
+} from '../src/domain/backup';
+
+export type { DriveBackupFile, DriveFolder, GoogleDriveStatus };
 
 const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -34,33 +41,12 @@ export interface GoogleDriveServiceOptions {
   now?: () => number;
 }
 
-export interface DriveFolder {
-  id: string;
-  name: string;
-  parents?: string[];
-}
-
-export interface DriveBackupFile {
-  id: string;
-  name: string;
-  modifiedTime: string;
-  size: number;
-}
-
 interface StoredGoogleDriveState {
   accessToken: string;
   refreshToken?: string;
   expiresAt: number;
   email?: string;
   folder?: { id: string; name: string };
-}
-
-export interface GoogleDriveStatus {
-  configured: boolean;
-  connected: boolean;
-  email?: string;
-  folder?: { id: string; name: string };
-  missingEnv?: string[];
 }
 
 function escapeDriveQueryValue(value: string): string {
