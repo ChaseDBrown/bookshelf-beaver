@@ -489,7 +489,17 @@ export const ImportService = {
     const issuesIdx = idx(['issue']);
     const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
     const publisherIdx = idx(['publisher', 'imprint']);
-    const notesIdx = idx(['note', 'comment']);
+    const NOTE_HEADER_NAMES = new Set([
+      'note',
+      'notes',
+      'additional notes',
+      'comment',
+      'comments',
+    ]);
+    const notesIndices = headers.reduce<number[]>((acc, h, i) => {
+      if (NOTE_HEADER_NAMES.has(h.trim())) acc.push(i);
+      return acc;
+    }, []);
 
     const rows: Omit<
       ImportDraftRow,
@@ -522,11 +532,15 @@ export const ImportService = {
       const parsedIssues =
         mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
       const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
+      const noteParts = notesIndices
+        .map((nIdx) => cols[nIdx]?.trim())
+        .filter((val): val is string => Boolean(val));
+      const notes = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
       const sharedFields = {
         mediaType,
         title,
         year: yearVal && Number.isFinite(yearVal) ? yearVal : undefined,
-        notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
+        notes,
         ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
         ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,

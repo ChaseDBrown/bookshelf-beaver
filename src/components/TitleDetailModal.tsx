@@ -63,6 +63,7 @@ export function TitleDetailModal({
   );
   const [newIssuesText, setNewIssuesText] = useState('');
   const [editingIssuesById, setEditingIssuesById] = useState<Record<string, string>>({});
+  const [editingNotesById, setEditingNotesById] = useState<Record<string, string>>({});
 
   // Comic Run editor state
   const [showRunForm, setShowRunForm] = useState(false);
@@ -113,6 +114,22 @@ export function TitleDetailModal({
     setNewShelf('');
     setNewIssuesText('');
     onNotify(`Added ${holding.kind} Holding: ${holding.platformOrFormat}`);
+  };
+
+  const handleSaveHoldingNotes = (holdingId: string) => {
+    if (editingNotesById[holdingId] === undefined) return;
+    const trimmed = editingNotesById[holdingId].trim();
+    onUpdate({
+      ...title,
+      holdings: title.holdings.map((h) =>
+        h.id === holdingId ? { ...h, notes: trimmed || undefined } : h,
+      ),
+    });
+    setEditingNotesById((prev) => {
+      const next = { ...prev };
+      delete next[holdingId];
+      return next;
+    });
   };
 
   const handleSaveHoldingIssues = (holdingId: string) => {
@@ -791,11 +808,6 @@ export function TitleDetailModal({
                       <span style={{ fontWeight: 650, fontSize: 14 }}>
                         {holding.platformOrFormat}
                       </span>
-                      {holding.notes && (
-                        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                          — {holding.notes}
-                        </span>
-                      )}
                     </div>
                     <button
                       className="icon-btn"
@@ -820,6 +832,46 @@ export function TitleDetailModal({
                       />
                     </div>
                   )}
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <label
+                      htmlFor={`holding-notes-${holding.id}`}
+                      style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}
+                    >
+                      Notes
+                    </label>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        id={`holding-notes-${holding.id}`}
+                        className="input"
+                        style={{ flex: 1, minWidth: 180, maxWidth: 420, padding: '5px 8px', fontSize: 12.5 }}
+                        value={
+                          editingNotesById[holding.id] !== undefined
+                            ? editingNotesById[holding.id]
+                            : (holding.notes ?? '')
+                        }
+                        onChange={(e) =>
+                          setEditingNotesById((prev) => ({
+                            ...prev,
+                            [holding.id]: e.target.value,
+                          }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveHoldingNotes(holding.id);
+                        }}
+                        placeholder="Add notes (e.g. Steelbook, signed copy, gift...)"
+                      />
+                      {editingNotesById[holding.id] !== undefined && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => handleSaveHoldingNotes(holding.id)}
+                        >
+                          Save
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
                   {comicMeta && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

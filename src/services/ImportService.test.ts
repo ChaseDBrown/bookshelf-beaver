@@ -74,6 +74,23 @@ describe('ImportService', () => {
       expect(rows[0].autoMatchCandidate?.title).toBe('Hollow Knight');
     });
 
+    it('combines non-empty values from multiple note and comment columns with " | "', () => {
+      const csv = [
+        'title,type,format,Note,Notes,Additional Notes,Comment,Comments',
+        'Heat,movie,4K Blu-ray,Slipcover,Steelbook,Signed copy,Bought used,Great transfer',
+        'Dune,movie,4K Blu-ray,,First pressing,   ,Gift,',
+        'Arrival,movie,Blu-ray, , , , , ',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(3);
+      expect(rows[0].notes).toBe(
+        'Slipcover | Steelbook | Signed copy | Bought used | Great transfer',
+      );
+      expect(rows[1].notes).toBe('First pressing | Gift');
+      expect(rows[2].notes).toBeUndefined();
+    });
+
     it('infers physical vs. digital from kind column and platform/format keywords', () => {
       const csv = [
         'title,type,format',
