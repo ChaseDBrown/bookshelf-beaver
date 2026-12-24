@@ -20,9 +20,9 @@ import {
   type Title,
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
-import { MetadataSourceService } from '../services/MetadataSourceService';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
+import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 export function TitleDetailModal({
@@ -57,10 +57,14 @@ export function TitleDetailModal({
   );
 
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
-  const [matchQuery, setMatchQuery] = useState(title.title);
-  const [candidates, setCandidates] = useState<MetadataCandidate[]>([]);
-  const [matchNotice, setMatchNotice] = useState<string | undefined>();
-  const [searching, setSearching] = useState(false);
+  const {
+    query: matchQuery,
+    setQuery: setMatchQuery,
+    searching,
+    results: candidates,
+    notice: matchNotice,
+    runSearch,
+  } = useMetadataSearch(title.mediaType, title.title);
 
   const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
   const combinedSeasons = getCombinedOwnedSeasons(title);
@@ -119,23 +123,13 @@ export function TitleDetailModal({
     onUpdate({ ...title, holdings: nextHoldings });
   };
 
-  const handleOpenMatch = async () => {
+  const handleOpenMatch = () => {
     setShowMatchDrawer(true);
-    setSearching(true);
-    setMatchNotice(undefined);
-    const response = await MetadataSourceService.searchWithStatus(title.title, title.mediaType);
-    setCandidates(response.candidates);
-    setMatchNotice(response.notice);
-    setSearching(false);
+    void runSearch(title.title);
   };
 
-  const handleRunMatchSearch = async () => {
-    setSearching(true);
-    setMatchNotice(undefined);
-    const response = await MetadataSourceService.searchWithStatus(matchQuery, title.mediaType);
-    setCandidates(response.candidates);
-    setMatchNotice(response.notice);
-    setSearching(false);
+  const handleRunMatchSearch = () => {
+    void runSearch();
   };
 
   const handleApplyCandidate = (candidate: MetadataCandidate) => {
