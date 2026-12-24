@@ -124,9 +124,10 @@ export function App() {
     SettingsService.saveTheme(theme);
   }, [theme]);
 
-  useEffect(() => {
-    SettingsService.saveSortPreference(sort);
-  }, [sort]);
+  const handleSortChange = (next: SortPreference) => {
+    setSort(next);
+    SettingsService.saveSortPreference(next);
+  };
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -608,7 +609,7 @@ export function App() {
               matchFilter={matchFilter}
               onMatchFilterChange={setMatchFilter}
               sort={sort}
-              onSortChange={setSort}
+              onSortChange={handleSortChange}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onClearFilters={clearFilters}
