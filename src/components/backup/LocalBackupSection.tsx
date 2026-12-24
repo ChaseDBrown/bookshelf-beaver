@@ -19,6 +19,17 @@ interface Props {
   onNotify: (message: string) => void;
 }
 
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function LocalBackupSection({
   restoring,
   error,
@@ -53,14 +64,7 @@ export function LocalBackupSection({
     onError(null);
     try {
       const { blob, filename } = await BackupService.downloadLocalBackup();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, filename);
       onNotify(`Downloaded Backup "${filename}"`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to download Backup.');
@@ -74,14 +78,7 @@ export function LocalBackupSection({
     onError(null);
     try {
       const { blob, filename } = await BackupService.downloadSafetySnapshot();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, filename);
       onNotify(`Downloaded Safety Snapshot "${filename}"`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Failed to download Safety Snapshot.');
@@ -191,7 +188,7 @@ export function LocalBackupSection({
         </div>
       )}
       {error && (
-        <div style={{ color: '#c44536', fontSize: 12.5 }} role="alert">
+        <div style={{ color: 'var(--danger)', fontSize: 12.5 }} role="alert">
           {error}
         </div>
       )}

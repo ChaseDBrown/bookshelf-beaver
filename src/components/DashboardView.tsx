@@ -13,7 +13,8 @@ import {
   type MediaType,
   type Title,
 } from '../domain/types';
-import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
+import { getTitlePrimaryCreator } from '../domain/collectionQueries';
+import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 
 const MEDIA_ORDER: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
 

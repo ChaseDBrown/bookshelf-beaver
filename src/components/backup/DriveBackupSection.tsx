@@ -488,7 +488,7 @@ export function DriveBackupSection({
                         <>
                           <button
                             className="btn btn-sm"
-                            style={{ color: '#c44536' }}
+                            style={{ color: 'var(--danger)' }}
                             disabled={driveBusy}
                             onClick={() => void handleDeleteDriveBackup(backup)}
                           >
@@ -518,7 +518,7 @@ export function DriveBackupSection({
       )}
 
       {error && (
-        <div style={{ color: '#c44536', fontSize: 12.5 }} role="alert">
+        <div style={{ color: 'var(--danger)', fontSize: 12.5 }} role="alert">
           {error}
         </div>
       )}

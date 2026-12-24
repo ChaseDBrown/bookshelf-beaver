@@ -20,7 +20,8 @@ import {
   type Title,
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
-import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
+import { getTitlePrimaryCreator } from '../domain/collectionQueries';
+import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
