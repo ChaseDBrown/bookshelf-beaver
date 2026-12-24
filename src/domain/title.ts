@@ -2,7 +2,9 @@ import type {
   ComicMetadata,
   ComicRun,
   Holding,
+  ImportSourceSnapshot,
   MatchInfo,
+  MatchReviewReason,
   MediaMetadata,
   MediaType,
   MetadataCandidate,
@@ -173,16 +175,31 @@ export function buildDefaultMetadata(
 
 export function buildMatchInfo(
   candidate?: MetadataCandidate,
-  options?: { now?: string; confidenceThreshold?: number },
+  options?: {
+    now?: string;
+    confidenceThreshold?: number;
+    reviewReasons?: MatchReviewReason[];
+    sourceRow?: ImportSourceSnapshot;
+  },
 ): MatchInfo {
   if (!candidate) {
-    return { status: 'unmatched' };
+    return {
+      status: 'unmatched',
+      ...(options?.sourceRow ? { sourceRow: options.sourceRow } : {}),
+    };
   }
   const threshold = options?.confidenceThreshold;
-  const status =
-    threshold !== undefined && candidate.confidence < threshold
-      ? 'needs_review'
-      : 'matched';
+  const reasons: MatchReviewReason[] = options?.reviewReasons
+    ? [...options.reviewReasons]
+    : [];
+  if (
+    threshold !== undefined &&
+    candidate.confidence < threshold &&
+    !reasons.includes('low_confidence')
+  ) {
+    reasons.push('low_confidence');
+  }
+  const status = reasons.length > 0 ? 'needs_review' : 'matched';
 
   return {
     status,
@@ -190,6 +207,10 @@ export function buildMatchInfo(
     externalId: candidate.externalId,
     confidence: candidate.confidence,
     matchedAt: options?.now ?? new Date().toISOString(),
+    ...(status === 'needs_review' ? { reviewReasons: reasons } : {}),
+    ...(status === 'needs_review' && options?.sourceRow
+      ? { sourceRow: options.sourceRow }
+      : {}),
   };
 }
 
@@ -203,6 +224,8 @@ export interface AssembleTitleInput {
   candidate?: MetadataCandidate;
   metadataHints?: DefaultMetadataHints;
   confidenceThreshold?: number;
+  reviewReasons?: MatchReviewReason[];
+  sourceRow?: ImportSourceSnapshot;
   addedAt?: string;
 }
 
@@ -225,6 +248,8 @@ export function assembleTitle(input: AssembleTitleInput): Title {
     match: buildMatchInfo(candidate, {
       now,
       confidenceThreshold: input.confidenceThreshold,
+      reviewReasons: input.reviewReasons,
+      sourceRow: input.sourceRow,
     }),
     holdings: input.holdings,
     listIds: input.listIds ?? [],

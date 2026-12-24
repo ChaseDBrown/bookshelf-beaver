@@ -4,6 +4,31 @@ export type HoldingKind = 'physical' | 'digital';
 
 export type MatchStatus = 'matched' | 'needs_review' | 'unmatched';
 
+export type MatchReviewReason =
+  | 'low_confidence'
+  | 'year_mismatch'
+  | 'substring_match'
+  | 'ambiguous_match';
+
+export const MATCH_REVIEW_REASON_LABELS: Record<MatchReviewReason, string> = {
+  low_confidence: 'Low confidence',
+  year_mismatch: 'Year mismatch',
+  substring_match: 'Partial title match',
+  ambiguous_match: 'Multiple similar matches',
+};
+
+export interface ImportSourceSnapshot {
+  title: string;
+  year?: number;
+  creatorHint?: string;
+  publisherHint?: string;
+  isbnHint?: string;
+  platformOrFormat?: string;
+  notes?: string;
+  /** Raw CSV line or source file/folder path when available */
+  rawSource?: string;
+}
+
 export type MetadataSourceName =
   | 'TMDB'
   | 'Open Library'
@@ -126,6 +151,8 @@ export interface MatchInfo {
   externalId?: string;
   confidence?: number;
   matchedAt?: string;
+  reviewReasons?: MatchReviewReason[];
+  sourceRow?: ImportSourceSnapshot;
 }
 
 export interface Title {
@@ -205,6 +232,10 @@ export interface ImportDraftRow {
   existingTitleName?: string;
   resolution: MergeResolution;
   autoMatchCandidate?: MetadataCandidate;
+  /** Raw CSV line or source file/folder path when available */
+  rawSource?: string;
+  /** Review reasons computed during auto-matching */
+  autoMatchReviewReasons?: MatchReviewReason[];
 }
 
 export const MEDIA_TYPE_META: Record<

@@ -704,12 +704,13 @@ describe('ImportService', () => {
       });
     });
 
-    it('marks newly created Titles as needs_review when autoMatchCandidate confidence is below 0.85', () => {
+    it('marks newly created Titles as needs_review when autoMatchCandidate confidence is below 0.85 and preserves sourceRow', () => {
       const rows = ImportService.parseCsvText(
         'movies_csv',
-        'title,format\nArrival,Blu-ray',
+        'title,year,format\nArrival,2016,Blu-ray',
         [],
       );
+      expect(rows[0].rawSource).toBe('Arrival,2016,Blu-ray');
       rows[0].autoMatchCandidate = {
         ...rows[0].autoMatchCandidate!,
         confidence: 0.72,
@@ -718,6 +719,33 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], rows);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('needs_review');
+      expect(result.titles[0].match.reviewReasons).toContain('low_confidence');
+      expect(result.titles[0].match.sourceRow).toMatchObject({
+        title: 'Arrival',
+        year: 2016,
+        platformOrFormat: 'Blu-ray',
+        rawSource: 'Arrival,2016,Blu-ray',
+      });
+    });
+
+    it('drops sourceRow on clean matched titles and retains it on unmatched titles', () => {
+      const rows = ImportService.parseCsvText(
+        'movies_csv',
+        'title,year,format\nArrival,2016,Blu-ray\nUnknown Film XYZ,1999,DVD',
+        [],
+      );
+      const result = ImportService.commitImport([], rows);
+      const arrival = result.titles.find((t) => t.title === 'Arrival')!;
+      const unknown = result.titles.find((t) => t.title === 'Unknown Film XYZ')!;
+
+      expect(arrival.match.status).toBe('matched');
+      expect(arrival.match.sourceRow).toBeUndefined();
+      expect(unknown.match.status).toBe('unmatched');
+      expect(unknown.match.sourceRow).toMatchObject({
+        title: 'Unknown Film XYZ',
+        year: 1999,
+        rawSource: 'Unknown Film XYZ,1999,DVD',
+      });
     });
 
     it('merges multiple create_new draft rows with the same mediaType and normalized title in one batch onto a single Title', () => {

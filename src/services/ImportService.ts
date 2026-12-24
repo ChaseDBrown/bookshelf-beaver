@@ -5,21 +5,43 @@ import {
   type HoldingKind,
   type ImportDraftRow,
   type ImportSourceKind,
+  type ImportSourceSnapshot,
   type List,
+  type MatchReviewReason,
   type MediaType,
   type Title,
   type Track,
 } from '../domain/types';
 import { IMPORT_SAMPLE_PRESETS } from '../data/importPresets';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
-import { findBestMatch } from '../domain/metadata';
+import {
+  AUTO_MATCH_REVIEW_THRESHOLD,
+  evaluateAutoMatch,
+} from '../domain/metadata';
 import { assembleTitle, expandAllSeasonsHoldings } from '../domain/title';
 import { generateId } from './id';
 import { MetadataSourceService } from './MetadataSourceService';
 import { SettingsService } from './SettingsService';
 
-const TMDB_IMPORT_MATCH_THRESHOLD = 0.7;
 const TMDB_IMPORT_CONCURRENCY = 4;
+
+function getFileSourcePath(file: File): string {
+  const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+  return rel && rel.trim() ? rel.trim() : file.name;
+}
+
+function buildSourceSnapshot(row: ImportDraftRow): ImportSourceSnapshot {
+  return {
+    title: row.title,
+    ...(row.year !== undefined ? { year: row.year } : {}),
+    ...(row.creatorHint ? { creatorHint: row.creatorHint } : {}),
+    ...(row.publisherHint ? { publisherHint: row.publisherHint } : {}),
+    ...(row.isbnHint ? { isbnHint: row.isbnHint } : {}),
+    ...(row.platformOrFormat ? { platformOrFormat: row.platformOrFormat } : {}),
+    ...(row.notes ? { notes: row.notes } : {}),
+    ...(row.rawSource ? { rawSource: row.rawSource } : {}),
+  };
+}
 
 export interface TmdbImportMatchResult {
   completed: number;
@@ -33,6 +55,7 @@ export interface TmdbImportMatchOptions {
   onGroupResult?: (update: {
     rowIds: string[];
     candidate?: ImportDraftRow['autoMatchCandidate'];
+    reviewReasons?: MatchReviewReason[];
     completed: number;
     total: number;
   }) => void;
@@ -60,10 +83,12 @@ export interface ImportCandidatePayload {
   ownedIssues?: number[];
   trackCount?: number;
   tracks?: Track[];
+  rawSource?: string;
 }
 
 export interface ParsedAudioTrack {
   fileName: string;
+  sourcePath?: string;
   album?: string;
   albumArtist?: string;
   artist?: string;
@@ -280,7 +305,14 @@ function normalizeTitleKey(value: string): string {
 }
 
 function attachDuplicateDetection(
-  rows: Omit<ImportDraftRow, 'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'>[],
+  rows: Omit<
+    ImportDraftRow,
+    | 'existingTitleId'
+    | 'existingTitleName'
+    | 'resolution'
+    | 'autoMatchCandidate'
+    | 'autoMatchReviewReasons'
+  >[],
   existingTitles: Title[],
 ): ImportDraftRow[] {
   const allowFallbackMatches = SettingsService.isDemoMode();
@@ -289,17 +321,24 @@ function attachDuplicateDetection(
     const existing = existingTitles.find(
       (t) => t.mediaType === row.mediaType && normalizeTitleKey(t.title) === rowKey,
     );
-    const autoMatchCandidate =
+    const evaluation =
       existing || !allowFallbackMatches
         ? undefined
-        : findBestMatch(MOCK_METADATA_CATALOG, row.title, row.mediaType);
+        : evaluateAutoMatch(row.title, MOCK_METADATA_CATALOG, {
+            mediaType: row.mediaType,
+            year: row.year,
+            rescore: true,
+          });
 
     return {
       ...row,
       existingTitleId: existing?.id,
       existingTitleName: existing?.title,
       resolution: existing ? 'attach_holding' : 'create_new',
-      autoMatchCandidate,
+      autoMatchCandidate: evaluation?.candidate,
+      ...(evaluation && evaluation.reviewReasons.length > 0
+        ? { autoMatchReviewReasons: evaluation.reviewReasons }
+        : {}),
     };
   });
 }
@@ -310,7 +349,11 @@ function candidatesToDraftRows(
 ): ImportDraftRow[] {
   const rows: Omit<
     ImportDraftRow,
-    'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'
+    | 'existingTitleId'
+    | 'existingTitleName'
+    | 'resolution'
+    | 'autoMatchCandidate'
+    | 'autoMatchReviewReasons'
   >[] = candidates.map((cand) => ({
     id: generateId('imp'),
     mediaType: cand.mediaType,
@@ -325,6 +368,7 @@ function candidatesToDraftRows(
     isbnHint: cand.isbn,
     trackCountHint: cand.trackCount ?? cand.tracks?.length,
     tracklistHint: cand.tracks,
+    ...(cand.rawSource ? { rawSource: cand.rawSource } : {}),
   }));
 
   return attachDuplicateDetection(rows, existingTitles);
@@ -435,6 +479,7 @@ function groupTracksToAlbumCandidates(tracks: ParsedAudioTrack[]): ImportCandida
       title: string;
       artist: string;
       year?: number;
+      sourcePath?: string;
       tracks: Array<{ trackNumber?: number; title: string; duration?: string }>;
     }
   >();
@@ -446,7 +491,16 @@ function groupTracksToAlbumCandidates(tracks: ParsedAudioTrack[]): ImportCandida
 
     let group = groups.get(key);
     if (!group) {
-      group = { title: albumTitle, artist, year: track.year, tracks: [] };
+      const rawPath = track.sourcePath ?? track.fileName;
+      const slashIdx = rawPath.lastIndexOf('/');
+      const folderPath = slashIdx > 0 ? rawPath.slice(0, slashIdx) : rawPath;
+      group = {
+        title: albumTitle,
+        artist,
+        year: track.year,
+        sourcePath: folderPath,
+        tracks: [],
+      };
       groups.set(key, group);
     } else if (!group.year && track.year) {
       group.year = track.year;
@@ -479,6 +533,7 @@ function groupTracksToAlbumCandidates(tracks: ParsedAudioTrack[]): ImportCandida
         platformOrFormat: 'Local MP3',
         trackCount: sortedTracks.length,
         tracks: sortedTracks,
+        ...(group.sourcePath ? { rawSource: group.sourcePath } : {}),
       };
     });
 }
@@ -522,7 +577,7 @@ export const ImportService = {
     for (const file of opfFiles) {
       const xml = await file.text();
       const parsed = parseCalibreOpfXml(xml);
-      if (parsed) candidates.push(parsed);
+      if (parsed) candidates.push({ ...parsed, rawSource: getFileSourcePath(file) });
     }
 
     if (candidates.length === 0) {
@@ -552,7 +607,12 @@ export const ImportService = {
     const parsedTracks: ParsedAudioTrack[] = [];
     for (const file of audioFiles) {
       const track = await parseAudio(file);
-      if (track) parsedTracks.push(track);
+      if (track) {
+        parsedTracks.push({
+          ...track,
+          sourcePath: track.sourcePath ?? getFileSourcePath(file),
+        });
+      }
     }
 
     const candidates = groupTracksToAlbumCandidates(parsedTracks);
@@ -664,6 +724,7 @@ export const ImportService = {
         listNames,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
         publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
+        rawSource: lines[i],
       };
 
       const pushDigitalRows = () => {
@@ -723,17 +784,26 @@ export const ImportService = {
       return COMIC_ARCHIVE_EXTENSIONS.some((ext) => lower.endsWith(ext));
     });
 
-    const groups = new Map<string, { title: string; issues: Set<number>; fileCount: number }>();
+    const groups = new Map<
+      string,
+      { title: string; issues: Set<number>; fileCount: number; filePaths: string[] }
+    >();
     for (const file of comicFiles) {
       const parsed = parseComicArchiveFileName(file.name);
       if (!parsed) continue;
       const key = normalizeTitleKey(parsed.series);
       let group = groups.get(key);
       if (!group) {
-        group = { title: parsed.series, issues: new Set<number>(), fileCount: 0 };
+        group = {
+          title: parsed.series,
+          issues: new Set<number>(),
+          fileCount: 0,
+          filePaths: [],
+        };
         groups.set(key, group);
       }
       group.fileCount++;
+      group.filePaths.push(getFileSourcePath(file));
       if (parsed.issue !== undefined) group.issues.add(parsed.issue);
     }
 
@@ -741,6 +811,10 @@ export const ImportService = {
       .sort((a, b) => a.title.localeCompare(b.title))
       .map((group) => {
         const ownedIssues = Array.from(group.issues).sort((a, b) => a - b);
+        const previewPaths = group.filePaths.slice(0, 3).join(', ');
+        const extraCount = group.filePaths.length - 3;
+        const rawSource =
+          extraCount > 0 ? `${previewPaths} (+${extraCount} more)` : previewPaths;
         return {
           mediaType: 'comic',
           title: group.title,
@@ -748,6 +822,7 @@ export const ImportService = {
           platformOrFormat: 'CBZ / CBR',
           ownedIssues: ownedIssues.length > 0 ? ownedIssues : undefined,
           notes: `${group.fileCount} archive ${group.fileCount === 1 ? 'file' : 'files'} found`,
+          rawSource,
         };
       });
 
@@ -831,15 +906,17 @@ export const ImportService = {
           break;
         }
 
-        const baseCandidate =
+        const evaluation =
           response.mode === 'live'
-            ? response.candidates.find((c) => c.confidence >= TMDB_IMPORT_MATCH_THRESHOLD)
-            : undefined;
+            ? evaluateAutoMatch(group.title, response.candidates, {
+                year: group.year,
+              })
+            : { candidate: undefined, reviewReasons: [] };
 
-        let candidate = baseCandidate;
-        if (baseCandidate) {
+        let candidate = evaluation.candidate;
+        if (candidate) {
           const { candidate: enrichedCandidate } =
-            await MetadataSourceService.enrichCandidate(baseCandidate);
+            await MetadataSourceService.enrichCandidate(candidate);
           if (options.signal?.aborted) break;
           candidate = enrichedCandidate;
         }
@@ -848,6 +925,9 @@ export const ImportService = {
         options.onGroupResult?.({
           rowIds: group.rowIds,
           candidate,
+          ...(evaluation.reviewReasons.length > 0
+            ? { reviewReasons: evaluation.reviewReasons }
+            : {}),
           completed,
           total,
         });
@@ -981,7 +1061,9 @@ export const ImportService = {
         holdings: newHoldings,
         listIds: importedListIds,
         candidate: row.autoMatchCandidate,
-        confidenceThreshold: 0.85,
+        confidenceThreshold: AUTO_MATCH_REVIEW_THRESHOLD,
+        reviewReasons: row.autoMatchReviewReasons,
+        sourceRow: buildSourceSnapshot(row),
         metadataHints: {
           creator: row.creatorHint,
           publisher: row.publisherHint,

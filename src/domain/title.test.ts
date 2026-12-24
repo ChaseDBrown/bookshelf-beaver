@@ -260,6 +260,52 @@ describe('buildMatchInfo', () => {
       }).status,
     ).toBe('needs_review');
   });
+
+  it('stores reviewReasons and sourceRow on needs_review, sourceRow on unmatched, and omits both on matched', () => {
+    const now = '2026-01-01T00:00:00.000Z';
+    const sourceRow = {
+      title: 'Dune',
+      year: 1984,
+      platformOrFormat: 'Blu-ray',
+      rawSource: 'Dune,1984,Blu-ray',
+    };
+
+    expect(buildMatchInfo(undefined, { sourceRow })).toEqual({
+      status: 'unmatched',
+      sourceRow,
+    });
+
+    expect(
+      buildMatchInfo(makeCandidate({ confidence: 0.99 }), {
+        now,
+        confidenceThreshold: 0.85,
+        sourceRow,
+      }),
+    ).toEqual({
+      status: 'matched',
+      source: 'TMDB',
+      externalId: 'tmdb-movie-42',
+      confidence: 0.99,
+      matchedAt: now,
+    });
+
+    expect(
+      buildMatchInfo(makeCandidate({ confidence: 0.99 }), {
+        now,
+        confidenceThreshold: 0.85,
+        reviewReasons: ['year_mismatch'],
+        sourceRow,
+      }),
+    ).toEqual({
+      status: 'needs_review',
+      source: 'TMDB',
+      externalId: 'tmdb-movie-42',
+      confidence: 0.99,
+      matchedAt: now,
+      reviewReasons: ['year_mismatch'],
+      sourceRow,
+    });
+  });
 });
 
 describe('assembleTitle', () => {
