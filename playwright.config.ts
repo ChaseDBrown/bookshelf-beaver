@@ -22,10 +22,7 @@ export default defineConfig({
       command: 'npx tsx server/index.ts',
       env: {
         DATABASE_PATH: ':memory:',
-        OPEN_LIBRARY_BASE_URL: 'http://127.0.0.1:1',
-        MUSICBRAINZ_BASE_URL: 'http://127.0.0.1:1',
-        TMDB_BASE_URL: 'http://127.0.0.1:1',
-        IGDB_BASE_URL: 'http://127.0.0.1:1',
+        METADATA_MODE: 'fallback',
       },
       url: 'http://127.0.0.1:3001/api/health',
       reuseExistingServer: !process.env.CI,

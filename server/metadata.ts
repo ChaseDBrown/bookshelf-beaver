@@ -20,6 +20,7 @@ export const DEFAULT_MUSICBRAINZ_USER_AGENT =
 const DEFAULT_TIMEOUT_MS = 4000;
 
 export interface MetadataConfig {
+  mode?: 'live' | 'fallback';
   tmdbApiKey?: string;
   tmdbBaseUrl?: string;
   igdbClientId?: string;
@@ -40,6 +41,7 @@ export function loadMetadataConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): MetadataConfig {
   return {
+    mode: env.METADATA_MODE?.trim().toLowerCase() === 'fallback' ? 'fallback' : 'live',
     tmdbApiKey: env.TMDB_API_KEY?.trim() || undefined,
     tmdbBaseUrl: env.TMDB_BASE_URL?.trim() || DEFAULT_TMDB_BASE_URL,
     igdbClientId: env.IGDB_CLIENT_ID?.trim() || undefined,
@@ -480,6 +482,14 @@ export function createMetadataService(options: MetadataServiceOptions = {}) {
 
     if (!clean) {
       return fallback(clean, mediaType);
+    }
+
+    if (config.mode === 'fallback') {
+      return fallback(
+        clean,
+        mediaType,
+        'Metadata mode is set to fallback. Showing local catalog results.',
+      );
     }
 
     try {

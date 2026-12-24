@@ -370,5 +370,18 @@ describe('server/metadata', () => {
       expect(res.mode).toBe('fallback');
       expect(res.candidates.every((c) => c.mediaType === 'book')).toBe(true);
     });
+
+    it('forces offline local catalog when mode is fallback without calling fetch', async () => {
+      const fetchImpl = vi.fn<typeof fetch>();
+      const service = createMetadataService({
+        config: { mode: 'fallback' },
+        fetchImpl,
+      });
+      const res = await service.search('The Shadow of the Wind', 'book');
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toContain('fallback');
+      expect(res.candidates[0].title).toBe('The Shadow of the Wind');
+    });
   });
 });
