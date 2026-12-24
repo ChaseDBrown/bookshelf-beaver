@@ -13,14 +13,13 @@ import {
   getCombinedOwnedSeasons,
   getOwnershipSummary,
   type List,
-  type MatchStatus,
   type MediaType,
   type Title,
 } from '../domain/types';
+import type { MatchFilter, OwnershipFilter } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
 
-export type OwnershipFilter = 'all' | 'physical' | 'digital' | 'both';
-export type MatchFilter = 'all' | MatchStatus | 'needs_attention';
+export type { MatchFilter, OwnershipFilter };
 export type ViewMode = 'grid' | 'list';
 
 export function CollectionView({
