@@ -105,7 +105,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
     });
 
     it('queries TMDB directly when a user API key is configured in Settings', async () => {
-      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', googleClientId: '' });
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
       const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
         new Response(
           JSON.stringify({
@@ -163,7 +163,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.candidates[0].title).toBe('Elden Ring');
     });
 
-    it('falls back with a proxy/key notice for Comic Vine without calling fetch', async () => {
+    it('falls back with a Settings notice for Comic Vine without calling fetch when key is missing', async () => {
       const fetchMock = vi.fn();
       vi.stubGlobal('fetch', fetchMock);
 
@@ -172,8 +172,49 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(fetchMock).not.toHaveBeenCalled();
       expect(res.mode).toBe('fallback');
       expect(res.source).toBe('Comic Vine');
-      expect(res.notice).toMatch(/Comic Vine/i);
+      expect(res.notice).toMatch(/Settings/i);
       expect(res.candidates[0].title).toBe('Saga');
+    });
+
+    it('queries Comic Vine directly when a user API key is configured in Settings', async () => {
+      SettingsService.saveSettings({
+        tmdbApiKey: '',
+        comicVineApiKey: 'user-cv-key',
+        googleClientId: '',
+      });
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 99999,
+                name: 'Invincible',
+                start_year: '2003',
+                count_of_issues: 144,
+                publisher: { name: 'Image Comics' },
+                deck: 'Mark Grayson inherits superpowers.',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Invincible', 'comic');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://comicvine.gamespot.com/api/search/?api_key=user-cv-key&format=json&resources=volume&query=Invincible&limit=8',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(res.mode).toBe('live');
+      expect(res.source).toBe('Comic Vine');
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'cv-99999',
+        title: 'Invincible',
+        year: 2003,
+        subtitle: 'Image Comics · 144 issues',
+      });
     });
 
     it('falls back locally with a notice on network errors or rate limits', async () => {

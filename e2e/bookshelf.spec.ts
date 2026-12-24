@@ -45,7 +45,7 @@ test('searches Video Games by platform and filters by ownership and match status
   await page.getByRole('complementary').getByRole('button', { name: /^Video Games\b/ }).click();
   await expect(page.getByRole('heading', { name: 'Video Games' })).toBeVisible();
 
-  const search = page.getByPlaceholder(/Search titles, directors, authors, platforms/i);
+  const search = page.getByPlaceholder(/Search titles, directors, authors, writers, runs, platforms/i);
 
   await search.fill('Steam');
   await expect(page.getByRole('row', { name: /The Witcher 3: Wild Hunt/ })).toBeVisible();
@@ -240,4 +240,61 @@ test('Backup & Restore modal opens from sidebar footer and shows local controls 
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('adds a Comic Series with overlapping Issue Holdings and manages Creator Runs', async ({
+  page,
+}) => {
+  await page.getByRole('complementary').getByRole('button', { name: /^Comics\b/ }).click();
+  await expect(page.getByRole('heading', { name: 'Comics' })).toBeVisible();
+
+  await page.getByRole('banner').getByRole('button', { name: 'Add Title' }).click();
+  const addDialog = page.getByRole('dialog', { name: 'Add Title' });
+  await addDialog.getByRole('button', { name: 'Add Manually' }).click();
+
+  await addDialog.getByPlaceholder('Enter comic series title').fill('Hellboy');
+  await addDialog.getByPlaceholder(/Comma-separated \(e\.g\. Scott Snyder\)/).fill('Mike Mignola');
+  await addDialog.getByPlaceholder('e.g. 2024').fill('1994');
+  await addDialog.getByPlaceholder('e.g. DC Comics, Image Comics').fill('Dark Horse Comics');
+
+  const digitalToggle = addDialog.getByRole('checkbox', { name: /Digital Platform \/ Storefront/ });
+  await digitalToggle.check();
+
+  const issueInputs = addDialog.getByPlaceholder('e.g. 1-12, 14, 18-20 (blank for one-shot)');
+  await issueInputs.nth(0).fill('1-6, 10');
+  await issueInputs.nth(1).fill('4-8');
+
+  await addDialog.getByRole('button', { name: 'Add Unmatched Title' }).click();
+  await expect(addDialog).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('Added "Hellboy"');
+
+  // Open detail modal and verify deduplicated coverage
+  await page.getByRole('row', { name: /Hellboy/ }).click();
+  const detail = page.getByRole('dialog', { name: 'Hellboy' });
+  await expect(detail).toContainText('#1–#8, #10 (9 unique issues)');
+
+  // Add a Creator Run
+  await detail.getByRole('button', { name: 'Add Run' }).click();
+  await detail.getByLabel('Run Label').fill('Seed of Destruction');
+  await detail.getByLabel('Writer(s)').fill('Mike Mignola, John Byrne');
+  await detail.getByLabel('Artist(s)').fill('Mike Mignola');
+  await detail.getByLabel('Start Issue').fill('1');
+  await detail.getByLabel('End Issue').fill('10');
+  await detail.locator('button', { hasText: /^Add Run$/ }).last().click();
+
+  await expect(detail).toContainText('Seed of Destruction (#1–#10)');
+  await expect(detail).toContainText('9 / 10 issues');
+
+  // Edit the Creator Run
+  await detail.getByRole('button', { name: 'Edit run Seed of Destruction' }).click();
+  await detail.getByLabel('Run Label').fill('Mignola Early Era');
+  await detail.getByRole('button', { name: 'Save Run' }).click();
+  await expect(detail).toContainText('Mignola Early Era (#1–#10)');
+
+  // Remove the Creator Run
+  await detail.getByRole('button', { name: 'Remove run Mignola Early Era' }).click();
+  await expect(detail).toContainText('No Creator Runs added yet.');
+
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
 });

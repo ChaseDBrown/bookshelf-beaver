@@ -169,6 +169,8 @@ export type ImportSourceKind =
   | 'movies_tv_csv'
   | 'books_csv'
   | 'calibre_library'
+  | 'comics_csv'
+  | 'cbz_folder'
   | 'games_csv'
   | 'mp3_folder';
 
@@ -183,6 +185,7 @@ export interface ImportDraftRow {
   platformOrFormat: string;
   notes?: string;
   ownedSeasons?: number[];
+  ownedIssues?: number[];
   /** Extra parsed hints from CSV/Calibre/MP3 tags */
   creatorHint?: string;
   publisherHint?: string;

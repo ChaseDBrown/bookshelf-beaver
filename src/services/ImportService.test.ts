@@ -5,11 +5,13 @@ import { IMPORT_SOURCE_PRESETS, ImportService } from './ImportService';
 
 describe('ImportService', () => {
   describe('IMPORT_SOURCE_PRESETS', () => {
-    it('defines presets for all 5 import source kinds', () => {
+    it('defines presets for all 7 import source kinds', () => {
       const kinds = IMPORT_SOURCE_PRESETS.map((p) => p.kind).sort();
       expect(kinds).toEqual([
         'books_csv',
         'calibre_library',
+        'cbz_folder',
+        'comics_csv',
         'games_csv',
         'movies_tv_csv',
         'mp3_folder',
@@ -451,6 +453,57 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], rows);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('needs_review');
+    });
+  });
+
+  describe('comic importers', () => {
+    it('parses comics_csv rows with issue ranges, writers, and publishers', () => {
+      const csv = [
+        'title,writer,publisher,year,kind,format,issues,notes',
+        'Saga,Brian K. Vaughan,Image Comics,2012,physical,Trade Paperback (TPB),"1-6, 10",Vol 1',
+        'Batman,Scott Snyder,DC Comics,2011,digital,CBZ / CBR,13-15,Fill-in',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('comics_csv', csv, SEED_TITLES);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        mediaType: 'comic',
+        title: 'Saga',
+        year: 2012,
+        holdingKind: 'physical',
+        platformOrFormat: 'Trade Paperback (TPB)',
+        ownedIssues: [1, 2, 3, 4, 5, 6, 10],
+        creatorHint: 'Brian K. Vaughan',
+        publisherHint: 'Image Comics',
+      });
+      expect(rows[1]).toMatchObject({
+        mediaType: 'comic',
+        title: 'Batman',
+        holdingKind: 'digital',
+        ownedIssues: [13, 14, 15],
+        resolution: 'attach_holding',
+        existingTitleId: 'title-batman-new52',
+      });
+    });
+
+    it('groups .cbz and .cbr archive files into Comic Series draft rows', async () => {
+      const files = [
+        new File([''], 'Saga #001.cbz'),
+        new File([''], 'Saga #002.cbz'),
+        new File([''], 'Saga 004.cbr'),
+        new File([''], 'notes.txt'),
+      ];
+
+      const rows = await ImportService.importComicFiles(files, []);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        mediaType: 'comic',
+        title: 'Saga',
+        holdingKind: 'digital',
+        platformOrFormat: 'CBZ / CBR',
+        ownedIssues: [1, 2, 4],
+        notes: '3 archive files found',
+      });
     });
   });
 });

@@ -8,11 +8,13 @@ const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clea
 
 export interface AppSettings {
   tmdbApiKey: string;
+  comicVineApiKey: string;
   googleClientId: string;
 }
 
 const EMPTY_SETTINGS: AppSettings = {
   tmdbApiKey: '',
+  comicVineApiKey: '',
   googleClientId: '',
 };
 
@@ -40,6 +42,7 @@ function readSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       tmdbApiKey: normalize(parsed.tmdbApiKey),
+      comicVineApiKey: normalize(parsed.comicVineApiKey),
       googleClientId: normalize(parsed.googleClientId),
     };
   } catch {
@@ -50,11 +53,16 @@ function readSettings(): AppSettings {
 function writeSettings(next: AppSettings): AppSettings {
   const normalized: AppSettings = {
     tmdbApiKey: normalize(next.tmdbApiKey),
+    comicVineApiKey: normalize(next.comicVineApiKey),
     googleClientId: normalize(next.googleClientId),
   };
   const storage = getStorage();
   if (storage) {
-    if (!normalized.tmdbApiKey && !normalized.googleClientId) {
+    if (
+      !normalized.tmdbApiKey &&
+      !normalized.comicVineApiKey &&
+      !normalized.googleClientId
+    ) {
       storage.removeItem(SETTINGS_STORAGE_KEY);
     } else {
       storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
@@ -92,6 +100,10 @@ export const SettingsService = {
 
   getTmdbApiKey(): string | undefined {
     return readSettings().tmdbApiKey || undefined;
+  },
+
+  getComicVineApiKey(): string | undefined {
+    return readSettings().comicVineApiKey || undefined;
   },
 
   getGoogleClientId(buildTimeClientId?: string): string | undefined {

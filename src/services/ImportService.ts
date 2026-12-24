@@ -1,11 +1,12 @@
-import type {
-  Holding,
-  HoldingKind,
-  ImportDraftRow,
-  ImportSourceKind,
-  MediaType,
-  Title,
-  Track,
+import {
+  parseIssueRange,
+  type Holding,
+  type HoldingKind,
+  type ImportDraftRow,
+  type ImportSourceKind,
+  type MediaType,
+  type Title,
+  type Track,
 } from '../domain/types';
 import { IMPORT_SAMPLE_PRESETS } from '../data/importPresets';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
@@ -31,6 +32,7 @@ export interface ImportCandidatePayload {
   holdingKind: HoldingKind;
   platformOrFormat: string;
   notes?: string;
+  ownedIssues?: number[];
   trackCount?: number;
   tracks?: Track[];
 }
@@ -77,6 +79,21 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     label: 'Calibre Library',
     mediaTypeHint: 'Books',
     description: 'Select a Calibre library folder in the browser to parse metadata.opf files for ebooks, authors, publishers, and ISBNs.',
+    acceptsCsv: false,
+  },
+  {
+    kind: 'comics_csv',
+    label: 'Comics CSV',
+    mediaTypeHint: 'Comic Series',
+    description: 'Drop a CSV with title, writer, publisher, year, kind, format, and optional issues (e.g. "1-12, 14").',
+    acceptsCsv: true,
+    sampleCsvHeader: 'title,writer,publisher,year,kind,format,issues,notes',
+  },
+  {
+    kind: 'cbz_folder',
+    label: 'CBZ / CBR Folder Scan',
+    mediaTypeHint: 'Comic Series',
+    description: 'Select a folder of .cbz or .cbr comic archives to group issues into Comic Series.',
     acceptsCsv: false,
   },
   {
@@ -183,6 +200,7 @@ function candidatesToDraftRows(
     holdingKind: cand.holdingKind,
     platformOrFormat: cand.platformOrFormat,
     notes: cand.notes,
+    ownedIssues: cand.ownedIssues,
     creatorHint: cand.creators?.[0] ?? cand.subtitle,
     publisherHint: cand.publisher,
     isbnHint: cand.isbn,
@@ -194,6 +212,22 @@ function candidatesToDraftRows(
 }
 
 const AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.flac', '.ogg', '.wav'];
+const COMIC_ARCHIVE_EXTENSIONS = ['.cbz', '.cbr'];
+
+function parseComicArchiveFileName(fileName: string): { series: string; issue?: number } | null {
+  const base = stripExtension(fileName).trim();
+  if (!base) return null;
+  // Match trailing issue number like "Saga #12", "Batman 001", "Daredevil - 168", "X-Men Vol. 2 04"
+  const match = base.match(/^(.*?)\s*(?:[-–]\s*)?(?:#|issue\s*)?(\d+)(?:\s*\(.*\))?$/i);
+  if (match && match[1].trim()) {
+    const issue = Number(match[2]);
+    return {
+      series: match[1].trim().replace(/[-–:\s]+$/, ''),
+      issue: Number.isInteger(issue) && issue > 0 ? issue : undefined,
+    };
+  }
+  return { series: base };
+}
 
 function decodeXmlEntities(raw: string): string {
   return raw
@@ -426,7 +460,9 @@ export const ImportService = {
     const kindIdx = idx(['kind', 'ownership', 'format_type']);
     const platformIdx = idx(['platform', 'format', 'console', 'store']);
     const seasonsIdx = idx(['season']);
-    const creatorIdx = idx(['author', 'director', 'artist', 'creator']);
+    const issuesIdx = idx(['issue']);
+    const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
+    const publisherIdx = idx(['publisher', 'imprint']);
     const notesIdx = idx(['note', 'comment']);
 
     const rows: Omit<
@@ -441,31 +477,57 @@ export const ImportService = {
 
       let mediaType: MediaType = 'movie';
       if (sourceKind === 'books_csv' || sourceKind === 'calibre_library') mediaType = 'book';
+      else if (sourceKind === 'comics_csv' || sourceKind === 'cbz_folder') mediaType = 'comic';
       else if (sourceKind === 'games_csv') mediaType = 'game';
       else if (sourceKind === 'mp3_folder') mediaType = 'music';
       else if (typeIdx >= 0) {
         const rawType = cols[typeIdx]?.toLowerCase() ?? '';
         if (rawType.includes('tv') || rawType.includes('show') || rawType.includes('series')) {
           mediaType = 'tv';
+        } else if (rawType.includes('comic')) {
+          mediaType = 'comic';
         }
       }
 
       const platformOrFormat =
         (platformIdx >= 0 ? cols[platformIdx] : undefined)?.trim() ||
-        (mediaType === 'game' ? 'Nintendo Switch' : mediaType === 'book' ? 'Hardcover' : 'Blu-ray');
+        (mediaType === 'game'
+          ? 'Nintendo Switch'
+          : mediaType === 'book'
+            ? 'Hardcover'
+            : mediaType === 'comic'
+              ? 'Trade Paperback (TPB)'
+              : 'Blu-ray');
 
       let holdingKind: HoldingKind = 'physical';
       const rawKind = kindIdx >= 0 ? cols[kindIdx]?.toLowerCase() ?? '' : '';
       const lowerPlatform = platformOrFormat.toLowerCase();
       if (
         rawKind.includes('dig') ||
-        ['steam', 'eshop', 'gog', 'kindle', 'apple tv', 'prime', 'audible', 'mp3', 'epub', 'digital', 'store'].some(
-          (k) => lowerPlatform.includes(k),
-        )
+        [
+          'steam',
+          'eshop',
+          'gog',
+          'kindle',
+          'apple tv',
+          'prime',
+          'audible',
+          'mp3',
+          'epub',
+          'cbz',
+          'cbr',
+          'comixology',
+          'unlimited',
+          'hoopla',
+          'digital',
+          'store',
+        ].some((k) => lowerPlatform.includes(k))
       ) {
         holdingKind = 'digital';
       }
 
+      const parsedIssues =
+        mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
       const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
       rows.push({
         id: generateId('imp'),
@@ -476,17 +538,57 @@ export const ImportService = {
         platformOrFormat,
         notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
         ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
+        ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
+        publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
       });
     }
 
     return attachDuplicateDetection(rows, existingTitles);
   },
 
+  async importComicFiles(files: File[], existingTitles: Title[]): Promise<ImportDraftRow[]> {
+    const comicFiles = files.filter((file) => {
+      const lower = file.name.toLowerCase();
+      return COMIC_ARCHIVE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+    });
+
+    const groups = new Map<string, { title: string; issues: Set<number>; fileCount: number }>();
+    for (const file of comicFiles) {
+      const parsed = parseComicArchiveFileName(file.name);
+      if (!parsed) continue;
+      const key = normalizeTitleKey(parsed.series);
+      let group = groups.get(key);
+      if (!group) {
+        group = { title: parsed.series, issues: new Set<number>(), fileCount: 0 };
+        groups.set(key, group);
+      }
+      group.fileCount++;
+      if (parsed.issue !== undefined) group.issues.add(parsed.issue);
+    }
+
+    const candidates: ImportCandidatePayload[] = Array.from(groups.values())
+      .sort((a, b) => a.title.localeCompare(b.title))
+      .map((group) => {
+        const ownedIssues = Array.from(group.issues).sort((a, b) => a - b);
+        return {
+          mediaType: 'comic',
+          title: group.title,
+          holdingKind: 'digital',
+          platformOrFormat: 'CBZ / CBR',
+          ownedIssues: ownedIssues.length > 0 ? ownedIssues : undefined,
+          notes: `${group.fileCount} archive ${group.fileCount === 1 ? 'file' : 'files'} found`,
+        };
+      });
+
+    return candidatesToDraftRows(candidates, existingTitles);
+  },
+
   loadSamplePreset(sourceKind: ImportSourceKind, existingTitles: Title[]): ImportDraftRow[] {
     const rows = IMPORT_SAMPLE_PRESETS[sourceKind].map((row) => ({
       ...row,
       ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+      ownedIssues: row.ownedIssues ? [...row.ownedIssues] : undefined,
       tracklistHint: row.tracklistHint ? row.tracklistHint.map((t) => ({ ...t })) : undefined,
       id: generateId('imp'),
     }));
@@ -511,6 +613,7 @@ export const ImportService = {
         platformOrFormat: row.platformOrFormat,
         notes: row.notes,
         ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+        ownedIssues: row.ownedIssues ? [...row.ownedIssues] : undefined,
         acquiredAt: new Date().toISOString().slice(0, 10),
       };
 

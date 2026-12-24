@@ -17,6 +17,7 @@ import {
   getCombinedOwnedSeasons,
   getRunCoverage,
   parseIssueRange,
+  type ComicRun,
   type Holding,
   type HoldingKind,
   type List,
@@ -62,6 +63,15 @@ export function TitleDetailModal({
   );
   const [newIssuesText, setNewIssuesText] = useState('');
   const [editingIssuesById, setEditingIssuesById] = useState<Record<string, string>>({});
+
+  // Comic Run editor state
+  const [showRunForm, setShowRunForm] = useState(false);
+  const [editingRunIndex, setEditingRunIndex] = useState<number | null>(null);
+  const [runLabel, setRunLabel] = useState('');
+  const [runWriters, setRunWriters] = useState('');
+  const [runArtists, setRunArtists] = useState('');
+  const [runStartIssue, setRunStartIssue] = useState('');
+  const [runEndIssue, setRunEndIssue] = useState('');
 
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
   const {
@@ -121,6 +131,83 @@ export function TitleDetailModal({
       delete next[holdingId];
       return next;
     });
+  };
+
+  const resetRunForm = () => {
+    setShowRunForm(false);
+    setEditingRunIndex(null);
+    setRunLabel('');
+    setRunWriters('');
+    setRunArtists('');
+    setRunStartIssue('');
+    setRunEndIssue('');
+  };
+
+  const handleOpenAddRun = () => {
+    resetRunForm();
+    setShowRunForm(true);
+  };
+
+  const handleOpenEditRun = (index: number, run: ComicRun) => {
+    setEditingRunIndex(index);
+    setRunLabel(run.label);
+    setRunWriters(run.writers.join(', '));
+    setRunArtists(run.artists.join(', '));
+    setRunStartIssue(run.startIssue !== undefined ? String(run.startIssue) : '');
+    setRunEndIssue(run.endIssue !== undefined ? String(run.endIssue) : '');
+    setShowRunForm(true);
+  };
+
+  const handleSaveRun = () => {
+    if (!comicMeta || !runLabel.trim()) return;
+    const startNum = runStartIssue.trim() ? Number(runStartIssue) : undefined;
+    const endNum = runEndIssue.trim() ? Number(runEndIssue) : undefined;
+    const nextRun: ComicRun = {
+      label: runLabel.trim(),
+      writers: runWriters
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      artists: runArtists
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      ...(startNum !== undefined && Number.isInteger(startNum) && startNum > 0
+        ? { startIssue: startNum }
+        : {}),
+      ...(endNum !== undefined && Number.isInteger(endNum) && endNum > 0
+        ? { endIssue: endNum }
+        : {}),
+    };
+    const nextRuns =
+      editingRunIndex !== null
+        ? comicMeta.runs.map((r, i) => (i === editingRunIndex ? nextRun : r))
+        : [...comicMeta.runs, nextRun];
+    onUpdate({
+      ...title,
+      metadata: {
+        ...comicMeta,
+        runs: nextRuns,
+      },
+    });
+    onNotify(editingRunIndex !== null ? `Updated Run: ${nextRun.label}` : `Added Run: ${nextRun.label}`);
+    resetRunForm();
+  };
+
+  const handleDeleteRun = (index: number) => {
+    if (!comicMeta) return;
+    const target = comicMeta.runs[index];
+    onUpdate({
+      ...title,
+      metadata: {
+        ...comicMeta,
+        runs: comicMeta.runs.filter((_, i) => i !== index),
+      },
+    });
+    if (editingRunIndex === index) {
+      resetRunForm();
+    }
+    if (target) onNotify(`Removed Run: ${target.label}`);
   };
 
   const handleUpdateHoldingShelf = (holdingId: string, shelf: string) => {
@@ -808,64 +895,174 @@ export function TitleDetailModal({
           </div>
 
           {/* Comic Runs */}
-          {comicMeta && comicMeta.runs.length > 0 && (
+          {comicMeta && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 className="panel-title">Creator Runs ({comicMeta.runs.length})</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {comicMeta.runs.map((run, idx) => {
-                  const coverage = getRunCoverage(combinedIssues, run);
-                  const rangeLabel =
-                    run.startIssue !== undefined && run.endIssue !== undefined
-                      ? `#${run.startIssue}–#${run.endIssue}`
-                      : run.startIssue !== undefined
-                        ? `#${run.startIssue}+`
-                        : undefined;
-                  return (
-                    <div
-                      key={`${run.label}-${idx}`}
-                      className="holding-card"
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                      }}
+              <div className="panel-header">
+                <h3 className="panel-title">Creator Runs ({comicMeta.runs.length})</h3>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => (showRunForm ? resetRunForm() : handleOpenAddRun())}
+                >
+                  <Plus size={14} />
+                  Add Run
+                </button>
+              </div>
+
+              {showRunForm && (
+                <div
+                  className="holding-card"
+                  style={{ borderColor: 'var(--accent)', background: 'var(--bg-subtle)' }}
+                >
+                  <div className="form-grid">
+                    <div className="field full">
+                      <label htmlFor="run-label-input">Run Label</label>
+                      <input
+                        id="run-label-input"
+                        className="input"
+                        value={runLabel}
+                        onChange={(e) => setRunLabel(e.target.value)}
+                        placeholder="e.g. Snyder & Capullo — Court of Owls"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="run-writers-input">Writer(s)</label>
+                      <input
+                        id="run-writers-input"
+                        className="input"
+                        value={runWriters}
+                        onChange={(e) => setRunWriters(e.target.value)}
+                        placeholder="Comma-separated"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="run-artists-input">Artist(s)</label>
+                      <input
+                        id="run-artists-input"
+                        className="input"
+                        value={runArtists}
+                        onChange={(e) => setRunArtists(e.target.value)}
+                        placeholder="Comma-separated"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="run-start-input">Start Issue</label>
+                      <input
+                        id="run-start-input"
+                        className="input"
+                        type="number"
+                        min={1}
+                        value={runStartIssue}
+                        onChange={(e) => setRunStartIssue(e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="run-end-input">End Issue</label>
+                      <input
+                        id="run-end-input"
+                        className="input"
+                        type="number"
+                        min={1}
+                        value={runEndIssue}
+                        onChange={(e) => setRunEndIssue(e.target.value)}
+                        placeholder="Optional (blank if ongoing)"
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button className="btn btn-ghost btn-sm" onClick={resetRunForm}>
+                      Cancel
+                    </button>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      disabled={!runLabel.trim()}
+                      onClick={handleSaveRun}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-                          {run.label}
-                          {rangeLabel ? ` (${rangeLabel})` : ''}
+                      {editingRunIndex !== null ? 'Save Run' : 'Add Run'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {comicMeta.runs.length === 0 && !showRunForm ? (
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                  No Creator Runs added yet. Add a Run to track ownership across a specific
+                  writer/artist era.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {comicMeta.runs.map((run, idx) => {
+                    const coverage = getRunCoverage(combinedIssues, run);
+                    const rangeLabel =
+                      run.startIssue !== undefined && run.endIssue !== undefined
+                        ? `#${run.startIssue}–#${run.endIssue}`
+                        : run.startIssue !== undefined
+                          ? `#${run.startIssue}+`
+                          : undefined;
+                    return (
+                      <div
+                        key={`${run.label}-${idx}`}
+                        className="holding-card"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                            {run.label}
+                            {rangeLabel ? ` (${rangeLabel})` : ''}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            {[
+                              run.writers.length > 0 ? `Writer: ${run.writers.join(', ')}` : '',
+                              run.artists.length > 0 ? `Art: ${run.artists.join(', ')}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {[
-                            run.writers.length > 0 ? `Writer: ${run.writers.join(', ')}` : '',
-                            run.artists.length > 0 ? `Art: ${run.artists.join(', ')}` : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {combinedIssues.length > 0 && (
+                            <span
+                              className={`badge ${
+                                coverage.total !== undefined && coverage.owned >= coverage.total
+                                  ? 'badge-physical'
+                                  : coverage.owned > 0
+                                    ? 'badge-accent'
+                                    : 'badge-neutral'
+                              }`}
+                            >
+                              {coverage.total !== undefined
+                                ? `${coverage.owned} / ${coverage.total} issues`
+                                : `${coverage.owned} issues`}
+                            </span>
+                          )}
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => handleOpenEditRun(idx, run)}
+                            aria-label={`Edit run ${run.label}`}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="icon-btn"
+                            onClick={() => handleDeleteRun(idx)}
+                            title="Remove Run"
+                            aria-label={`Remove run ${run.label}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         </div>
                       </div>
-                      {combinedIssues.length > 0 && (
-                        <span
-                          className={`badge ${
-                            coverage.total !== undefined && coverage.owned >= coverage.total
-                              ? 'badge-physical'
-                              : coverage.owned > 0
-                                ? 'badge-accent'
-                                : 'badge-neutral'
-                          }`}
-                        >
-                          {coverage.total !== undefined
-                            ? `${coverage.owned} / ${coverage.total} issues`
-                            : `${coverage.owned} issues`}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
