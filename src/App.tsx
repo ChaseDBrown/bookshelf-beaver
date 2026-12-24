@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Trash2,
   Tv,
   Upload,
   X,
@@ -43,6 +44,7 @@ import { DashboardView } from './components/DashboardView';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImportWizardModal } from './components/ImportWizardModal';
 import { SettingsModal } from './components/SettingsModal';
+import { StartFreshModal } from './components/StartFreshModal';
 import { TitleDetailModal } from './components/TitleDetailModal';
 
 const THEMES: { id: ThemeId; label: string; swatch: string }[] = [
@@ -70,6 +72,7 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [theme, setTheme] = useState<ThemeId>(() => SettingsService.getTheme());
+  const [demoMode, setDemoMode] = useState<boolean>(() => SettingsService.isDemoMode());
 
   const [nav, setNav] = useState<ActiveNav>({ kind: 'home' });
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,6 +86,7 @@ export function App() {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showStartFreshModal, setShowStartFreshModal] = useState(false);
   const [addingList, setAddingList] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
@@ -198,12 +202,30 @@ export function App() {
     notify(`Created Shelf "${trimmed}"`);
   };
 
+  const handleStartFresh = async () => {
+    await CollectionService.clearCollection();
+    SettingsService.setDemoMode(false);
+    SettingsService.setSimulatedMatchesEnabled(false);
+    setTitles([]);
+    setLists([]);
+    setShelves([]);
+    setSelectedTitleId(null);
+    setNav({ kind: 'home' });
+    setDemoMode(false);
+    setShowStartFreshModal(false);
+    notify('Cleared collection and left demo mode');
+  };
+
   const handleResetDemo = async () => {
     try {
       const state = await CollectionService.resetToSeed();
+      SettingsService.setDemoMode(true);
+      SettingsService.setSimulatedMatchesEnabled(true);
       setTitles(state.titles);
       setLists(state.lists);
       setShelves(state.shelves);
+      setSelectedTitleId(null);
+      setDemoMode(true);
       notify('Reset sample collection');
     } catch (err) {
       notify(err instanceof Error ? `Reset failed: ${err.message}` : 'Failed to reset collection.');
@@ -471,12 +493,21 @@ export function App() {
               <span className="nav-item-label">Settings</span>
             </span>
           </button>
-          <button className="nav-item" onClick={handleResetDemo}>
-            <span className="nav-item-left">
-              <RefreshCw size={15} />
-              <span className="nav-item-label">Reset Sample Data</span>
-            </span>
-          </button>
+          {demoMode ? (
+            <button className="nav-item" onClick={() => setShowStartFreshModal(true)}>
+              <span className="nav-item-left">
+                <Trash2 size={15} />
+                <span className="nav-item-label">Start Fresh</span>
+              </span>
+            </button>
+          ) : (
+            <button className="nav-item" onClick={handleResetDemo}>
+              <span className="nav-item-left">
+                <RefreshCw size={15} />
+                <span className="nav-item-label">Reset Sample Data</span>
+              </span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -633,6 +664,18 @@ export function App() {
       {showSettingsModal && (
         <SettingsModal
           onClose={() => setShowSettingsModal(false)}
+          onNotify={notify}
+          onStartFresh={() => {
+            setShowSettingsModal(false);
+            setShowStartFreshModal(true);
+          }}
+        />
+      )}
+
+      {showStartFreshModal && (
+        <StartFreshModal
+          onClose={() => setShowStartFreshModal(false)}
+          onConfirm={handleStartFresh}
           onNotify={notify}
         />
       )}

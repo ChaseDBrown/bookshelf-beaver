@@ -119,4 +119,33 @@ describe('SettingsService', () => {
     globalThis.localStorage.setItem('bookshelf-beaver:theme', 'unknown-theme');
     expect(SettingsService.getTheme()).toBe('warm-bookshelf');
   });
+
+  it('defaults demo mode and simulated matches to true and persists changes', () => {
+    expect(SettingsService.isDemoMode()).toBe(true);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
+
+    expect(SettingsService.setDemoMode(false)).toBe(false);
+    expect(SettingsService.isDemoMode()).toBe(false);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
+
+    expect(SettingsService.setSimulatedMatchesEnabled(false)).toBe(false);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(false);
+
+    // Clearing API key settings should not reset demo mode or simulated matches
+    SettingsService.clearSettings();
+    expect(SettingsService.isDemoMode()).toBe(false);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(false);
+
+    expect(SettingsService.setDemoMode(true)).toBe(true);
+    expect(SettingsService.setSimulatedMatchesEnabled(true)).toBe(true);
+    expect(SettingsService.isDemoMode()).toBe(true);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
+  });
+
+  it('falls back to true when stored demo mode or simulated matches flag is invalid', () => {
+    globalThis.localStorage.setItem('bookshelf-beaver:demo-mode', 'maybe');
+    globalThis.localStorage.setItem('bookshelf-beaver:simulated-matches', '1');
+    expect(SettingsService.isDemoMode()).toBe(true);
+    expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
+  });
 });

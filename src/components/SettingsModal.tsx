@@ -6,9 +6,10 @@ import { SettingsService } from '../services/SettingsService';
 interface Props {
   onClose: () => void;
   onNotify: (message: string) => void;
+  onStartFresh: () => void;
 }
 
-export function SettingsModal({ onClose, onNotify }: Props) {
+export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
   const { titleId, dialogRef } = useModalDialog(onClose);
   const initial = SettingsService.getSettings();
   const buildTimeClientId = SettingsService.getBuildTimeGoogleClientId();
@@ -16,12 +17,16 @@ export function SettingsModal({ onClose, onNotify }: Props) {
   const [tmdbApiKey, setTmdbApiKey] = useState(initial.tmdbApiKey);
   const [comicVineApiKey, setComicVineApiKey] = useState(initial.comicVineApiKey);
   const [googleClientId, setGoogleClientId] = useState(initial.googleClientId);
+  const [simulatedMatchesEnabled, setSimulatedMatchesEnabled] = useState(() =>
+    SettingsService.isSimulatedMatchesEnabled(),
+  );
   const [showTmdbKey, setShowTmdbKey] = useState(false);
   const [showComicVineKey, setShowComicVineKey] = useState(false);
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
     SettingsService.saveSettings({ tmdbApiKey, comicVineApiKey, googleClientId });
+    SettingsService.setSimulatedMatchesEnabled(simulatedMatchesEnabled);
     onNotify('Saved browser-local settings');
     onClose();
   };
@@ -175,6 +180,37 @@ export function SettingsModal({ onClose, onNotify }: Props) {
                   ? 'Overrides the build-time public Client ID for Google Drive Backup & Restore.'
                   : 'No build-time Client ID is configured. Provide a public OAuth Client ID to enable Google Drive Backup & Restore.'}
               </small>
+            </div>
+
+            <div className="settings-divider">
+              <label className="checkbox-row" htmlFor="settings-simulated-matches">
+                <input
+                  id="settings-simulated-matches"
+                  type="checkbox"
+                  checked={simulatedMatchesEnabled}
+                  onChange={(event) => setSimulatedMatchesEnabled(event.target.checked)}
+                />
+                <span className="checkbox-row-label">
+                  <span className="checkbox-row-title">
+                    Simulated &amp; fallback Metadata Source matches
+                  </span>
+                  <small className="field-hint">
+                    When disabled, unconfigured, unsupported (such as IGDB), or failing Metadata
+                    Source lookups return no fallback candidates, and imports leave new Titles
+                    unmatched. Changing this does not clear your collection.
+                  </small>
+                </span>
+              </label>
+
+              <div className="backup-prompt-body">
+                <span className="field-hint">
+                  Leave demo mode and clear all Titles, Lists, and Shelves.
+                </span>
+                <button type="button" className="btn btn-danger btn-sm" onClick={onStartFresh}>
+                  <Trash2 size={14} />
+                  Start Fresh
+                </button>
+              </div>
             </div>
           </div>
 

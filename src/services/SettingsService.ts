@@ -2,6 +2,8 @@ import type { ThemeId } from '../domain/types';
 
 export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
 export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
+export const DEMO_MODE_STORAGE_KEY = 'bookshelf-beaver:demo-mode';
+export const SIMULATED_MATCHES_STORAGE_KEY = 'bookshelf-beaver:simulated-matches';
 export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
 
 const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
@@ -71,6 +73,20 @@ function writeSettings(next: AppSettings): AppSettings {
   return normalized;
 }
 
+function readBooleanFlag(key: string, defaultValue: boolean): boolean {
+  const storage = getStorage();
+  const saved = storage?.getItem(key);
+  if (saved === 'true') return true;
+  if (saved === 'false') return false;
+  return defaultValue;
+}
+
+function writeBooleanFlag(key: string, value: boolean): boolean {
+  const storage = getStorage();
+  storage?.setItem(key, String(value));
+  return value;
+}
+
 function getEffectiveGoogleClientId(
   buildTimeClientId: string | undefined = getBuildTimeGoogleClientId(),
 ): string | undefined {
@@ -127,5 +143,21 @@ export const SettingsService = {
     const storage = getStorage();
     storage?.setItem(THEME_STORAGE_KEY, theme);
     return theme;
+  },
+
+  isDemoMode(): boolean {
+    return readBooleanFlag(DEMO_MODE_STORAGE_KEY, true);
+  },
+
+  setDemoMode(enabled: boolean): boolean {
+    return writeBooleanFlag(DEMO_MODE_STORAGE_KEY, enabled);
+  },
+
+  isSimulatedMatchesEnabled(): boolean {
+    return readBooleanFlag(SIMULATED_MATCHES_STORAGE_KEY, true);
+  },
+
+  setSimulatedMatchesEnabled(enabled: boolean): boolean {
+    return writeBooleanFlag(SIMULATED_MATCHES_STORAGE_KEY, enabled);
   },
 };

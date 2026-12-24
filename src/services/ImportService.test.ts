@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEED_TITLES } from '../data/seed';
 import { getCombinedOwnedSeasons, type ImportDraftRow, type ImportSourceKind } from '../domain/types';
 import { IMPORT_SOURCE_PRESETS, ImportService } from './ImportService';
+import { SettingsService } from './SettingsService';
+import { createMemoryStorage } from './testStorage';
 
 describe('ImportService', () => {
   describe('IMPORT_SOURCE_PRESETS', () => {
@@ -504,6 +506,38 @@ describe('ImportService', () => {
         ownedIssues: [1, 2, 4],
         notes: '3 archive files found',
       });
+    });
+  });
+
+  describe('when simulated/fallback matches are disabled', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('does not attach fallback auto-match candidates during import and leaves created Titles unmatched', () => {
+      vi.stubGlobal('localStorage', createMemoryStorage());
+      SettingsService.setSimulatedMatchesEnabled(false);
+
+      const csv = [
+        'title,platform,kind',
+        'the witcher 3 - wild hunt,PS5,physical',
+        'Elden Ring,Steam,digital',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('games_csv', csv, SEED_TITLES);
+      expect(rows).toHaveLength(2);
+
+      // Duplicate detection still works
+      expect(rows[0].resolution).toBe('attach_holding');
+      expect(rows[0].existingTitleId).toBe('title-witcher-3');
+
+      // New title does NOT receive a fallback autoMatchCandidate
+      expect(rows[1].resolution).toBe('create_new');
+      expect(rows[1].autoMatchCandidate).toBeUndefined();
+
+      const result = ImportService.commitImport([], [rows[1]]);
+      expect(result.created).toBe(1);
+      expect(result.titles[0].match.status).toBe('unmatched');
     });
   });
 });

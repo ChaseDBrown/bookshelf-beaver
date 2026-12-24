@@ -76,6 +76,16 @@ describe('CollectionService (IndexedDB)', () => {
     expect(reloaded.shelves).toEqual([]);
   });
 
+  it('clears all titles, lists, and shelves with clearCollection() without re-seeding on reload', async () => {
+    await CollectionService.loadAll();
+
+    const cleared = await CollectionService.clearCollection();
+    const reloaded = await CollectionService.loadAll();
+
+    expect(cleared).toEqual({ titles: [], lists: [], shelves: [] });
+    expect(reloaded).toEqual({ titles: [], lists: [], shelves: [] });
+  });
+
   it('resets the collection back to seed data in IndexedDB', async () => {
     await CollectionService.saveTitles([structuredClone(SEED_TITLES[0])]);
     await CollectionService.saveLists([]);

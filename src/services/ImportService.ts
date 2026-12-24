@@ -13,6 +13,7 @@ import { MOCK_METADATA_CATALOG } from '../data/seed';
 import { findBestMatch } from '../domain/metadata';
 import { assembleTitle } from '../domain/title';
 import { generateId } from './id';
+import { SettingsService } from './SettingsService';
 
 export interface ImportCommitResult {
   titles: Title[];
@@ -166,14 +167,16 @@ function attachDuplicateDetection(
   rows: Omit<ImportDraftRow, 'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'>[],
   existingTitles: Title[],
 ): ImportDraftRow[] {
+  const allowFallbackMatches = SettingsService.isSimulatedMatchesEnabled();
   return rows.map((row) => {
     const rowKey = normalizeTitleKey(row.title);
     const existing = existingTitles.find(
       (t) => t.mediaType === row.mediaType && normalizeTitleKey(t.title) === rowKey,
     );
-    const autoMatchCandidate = existing
-      ? undefined
-      : findBestMatch(MOCK_METADATA_CATALOG, row.title, row.mediaType);
+    const autoMatchCandidate =
+      existing || !allowFallbackMatches
+        ? undefined
+        : findBestMatch(MOCK_METADATA_CATALOG, row.title, row.mediaType);
 
     return {
       ...row,

@@ -6,7 +6,7 @@ import {
   type RestoreResult,
   type SafetySnapshotSummary,
 } from '../../services/BackupService';
-import { formatBytes, formatTimestamp } from './format';
+import { formatBytes, formatTimestamp, triggerBlobDownload } from './format';
 
 interface Props {
   restoring: boolean;
@@ -17,17 +17,6 @@ interface Props {
   onRestored: (result: RestoreResult) => void;
   onClose: () => void;
   onNotify: (message: string) => void;
-}
-
-function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 export function LocalBackupSection({
