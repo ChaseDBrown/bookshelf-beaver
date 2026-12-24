@@ -17,19 +17,25 @@ import {
   X,
 } from 'lucide-react';
 import {
+  collectPlatformOptions,
+  filterTitles,
+  scopeTitlesByNav,
+  type ActiveNav,
+  type MatchFilter,
+  type OwnershipFilter,
+} from './domain/collectionQueries';
+import {
   MEDIA_TYPE_META,
-  getOwnershipSummary,
   type List,
   type MediaType,
   type ThemeId,
   type Title,
 } from './domain/types';
 import { CollectionService } from './services/CollectionService';
+import { SettingsService } from './services/SettingsService';
 import { AddTitleModal } from './components/AddTitleModal';
 import {
   CollectionView,
-  type MatchFilter,
-  type OwnershipFilter,
   type ViewMode,
 } from './components/CollectionView';
 import { DashboardView } from './components/DashboardView';
@@ -37,14 +43,6 @@ import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImportWizardModal } from './components/ImportWizardModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleDetailModal } from './components/TitleDetailModal';
-import { getTitlePrimaryCreator } from './components/MediaHelpers';
-
-type ActiveNav =
-  | { kind: 'home' }
-  | { kind: 'all' }
-  | { kind: 'media'; mediaType: MediaType }
-  | { kind: 'list'; listId: string }
-  | { kind: 'shelf'; shelfName: string };
 
 const THEMES: { id: ThemeId; label: string; swatch: string }[] = [
   { id: 'warm-bookshelf', label: 'Warm Bookshelf', swatch: '#f6f0e4' },
@@ -69,10 +67,7 @@ export function App() {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [theme, setTheme] = useState<ThemeId>(() => {
-    const saved = window.localStorage.getItem('bookshelf-beaver:theme') as ThemeId | null;
-    return saved && THEMES.some((t) => t.id === saved) ? saved : 'warm-bookshelf';
-  });
+  const [theme, setTheme] = useState<ThemeId>(() => SettingsService.getTheme());
 
   const [nav, setNav] = useState<ActiveNav>({ kind: 'home' });
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,7 +113,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    window.localStorage.setItem('bookshelf-beaver:theme', theme);
+    SettingsService.saveTheme(theme);
   }, [theme]);
 
   const notify = (msg: string) => {
@@ -128,58 +123,72 @@ export function App() {
     }, 3200);
   };
 
-  const persistTitles = (next: Title[]) => {
-    setTitles(next);
-    void CollectionService.saveTitles(next).catch((err) => {
+  const persistTitles = async (next: Title[]): Promise<boolean> => {
+    try {
+      const saved = await CollectionService.saveTitles(next);
+      setTitles(saved);
+      return true;
+    } catch (err) {
       notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Titles.');
-    });
+      return false;
+    }
   };
 
-  const persistLists = (next: List[]) => {
-    setLists(next);
-    void CollectionService.saveLists(next).catch((err) => {
+  const persistLists = async (next: List[]): Promise<boolean> => {
+    try {
+      const saved = await CollectionService.saveLists(next);
+      setLists(saved);
+      return true;
+    } catch (err) {
       notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Lists.');
-    });
+      return false;
+    }
   };
 
-  const persistShelves = (next: string[]) => {
-    setShelves(next);
-    void CollectionService.saveShelves(next).catch((err) => {
+  const persistShelves = async (next: string[]): Promise<boolean> => {
+    try {
+      const saved = await CollectionService.saveShelves(next);
+      setShelves(saved);
+      return true;
+    } catch (err) {
       notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Shelves.');
-    });
+      return false;
+    }
   };
 
   const handleUpdateTitle = (updated: Title) => {
-    persistTitles(titles.map((t) => (t.id === updated.id ? updated : t)));
+    void persistTitles(titles.map((t) => (t.id === updated.id ? updated : t)));
   };
 
-  const handleDeleteTitle = (id: string) => {
+  const handleDeleteTitle = async (id: string) => {
     const target = titles.find((t) => t.id === id);
-    persistTitles(titles.filter((t) => t.id !== id));
-    if (target) notify(`Deleted "${target.title}"`);
+    const ok = await persistTitles(titles.filter((t) => t.id !== id));
+    if (ok && target) notify(`Deleted "${target.title}"`);
   };
 
-  const handleCreateTitle = (newTitle: Title) => {
-    persistTitles([newTitle, ...titles]);
-    notify(`Added "${newTitle.title}"`);
+  const handleCreateTitle = async (newTitle: Title) => {
+    const ok = await persistTitles([newTitle, ...titles]);
+    if (ok) notify(`Added "${newTitle.title}"`);
   };
 
-  const handleCreateList = () => {
+  const handleCreateList = async () => {
     if (!newListName.trim()) return;
     const color = LIST_COLORS[lists.length % LIST_COLORS.length];
     const list = CollectionService.createList(newListName, color);
-    persistLists([...lists, list]);
+    const ok = await persistLists([...lists, list]);
+    if (!ok) return;
     setNewListName('');
     setAddingList(false);
     setNav({ kind: 'list', listId: list.id });
     notify(`Created List "${list.name}"`);
   };
 
-  const handleCreateShelf = () => {
+  const handleCreateShelf = async () => {
     const trimmed = newShelfName.trim();
     if (!trimmed) return;
     if (!shelves.includes(trimmed)) {
-      persistShelves([...shelves, trimmed]);
+      const ok = await persistShelves([...shelves, trimmed]);
+      if (!ok) return;
     }
     setNewShelfName('');
     setAddingShelf(false);
@@ -199,73 +208,20 @@ export function App() {
     }
   };
 
-  const scopedTitles = useMemo(() => {
-    if (nav.kind === 'media') {
-      return titles.filter((t) => t.mediaType === nav.mediaType);
-    }
-    if (nav.kind === 'list') {
-      return titles.filter((t) => t.listIds.includes(nav.listId));
-    }
-    if (nav.kind === 'shelf') {
-      return titles.filter((t) =>
-        t.holdings.some((h) => h.kind === 'physical' && h.shelf === nav.shelfName),
-      );
-    }
-    return titles;
-  }, [titles, nav]);
+  const scopedTitles = useMemo(() => scopeTitlesByNav(titles, nav), [titles, nav]);
 
-  const allPlatforms = useMemo(() => {
-    const set = new Set<string>();
-    for (const t of scopedTitles) {
-      for (const h of t.holdings) set.add(h.platformOrFormat);
-      if (t.metadata.mediaType === 'game') {
-        for (const p of t.metadata.platforms) set.add(p);
-      }
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [scopedTitles]);
+  const allPlatforms = useMemo(() => collectPlatformOptions(scopedTitles), [scopedTitles]);
 
-  const filteredTitles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return scopedTitles.filter((t) => {
-      if (ownershipFilter !== 'all' && getOwnershipSummary(t) !== ownershipFilter) {
-        return false;
-      }
-      if (platformFilter !== 'all') {
-        const holdingHit = t.holdings.some((h) => h.platformOrFormat === platformFilter);
-        const gamePlatformHit =
-          t.metadata.mediaType === 'game' && t.metadata.platforms.includes(platformFilter);
-        if (!holdingHit && !gamePlatformHit) return false;
-      }
-      if (matchFilter === 'needs_attention' && t.match.status === 'matched') {
-        return false;
-      }
-      if (
-        matchFilter !== 'all' &&
-        matchFilter !== 'needs_attention' &&
-        t.match.status !== matchFilter
-      ) {
-        return false;
-      }
-      if (q) {
-        const haystack = [
-          t.title,
-          getTitlePrimaryCreator(t),
-          t.year ? String(t.year) : '',
-          ...t.holdings.map((h) => h.platformOrFormat),
-          ...t.metadata.genres,
-          ...(t.metadata.mediaType === 'game' ? t.metadata.platforms : []),
-          ...(t.metadata.mediaType === 'movie' || t.metadata.mediaType === 'tv'
-            ? t.metadata.cast
-            : []),
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [scopedTitles, ownershipFilter, platformFilter, matchFilter, searchQuery]);
+  const filteredTitles = useMemo(
+    () =>
+      filterTitles(scopedTitles, {
+        ownershipFilter,
+        platformFilter,
+        matchFilter,
+        searchQuery,
+      }),
+    [scopedTitles, ownershipFilter, platformFilter, matchFilter, searchQuery],
+  );
 
   const hasActiveFilters =
     ownershipFilter !== 'all' ||
@@ -648,9 +604,9 @@ export function App() {
         <ImportWizardModal
           existingTitles={titles}
           onClose={() => setShowImportModal(false)}
-          onCommit={(nextTitles, summary) => {
-            persistTitles(nextTitles);
-            notify(summary);
+          onCommit={async (nextTitles, summary) => {
+            const ok = await persistTitles(nextTitles);
+            if (ok) notify(summary);
           }}
         />
       )}

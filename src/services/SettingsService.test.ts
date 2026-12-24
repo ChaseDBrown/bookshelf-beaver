@@ -84,4 +84,20 @@ describe('SettingsService', () => {
       googleClientId: '',
     });
   });
+
+  it('defaults theme to warm-bookshelf and persists valid themes', () => {
+    expect(SettingsService.getTheme()).toBe('warm-bookshelf');
+
+    expect(SettingsService.saveTheme('cinema-dark')).toBe('cinema-dark');
+    expect(SettingsService.getTheme()).toBe('cinema-dark');
+    expect(globalThis.localStorage.getItem('bookshelf-beaver:theme')).toBe('cinema-dark');
+
+    expect(SettingsService.saveTheme('clean-catalog')).toBe('clean-catalog');
+    expect(SettingsService.getTheme()).toBe('clean-catalog');
+  });
+
+  it('falls back to warm-bookshelf when stored theme is invalid', () => {
+    globalThis.localStorage.setItem('bookshelf-beaver:theme', 'unknown-theme');
+    expect(SettingsService.getTheme()).toBe('warm-bookshelf');
+  });
 });

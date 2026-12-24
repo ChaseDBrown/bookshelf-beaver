@@ -1,4 +1,10 @@
+import type { ThemeId } from '../domain/types';
+
 export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
+export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
+export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
+
+const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
 
 export interface AppSettings {
   tmdbApiKey: string;
@@ -105,5 +111,19 @@ export const SettingsService = {
   getBuildTimeGoogleClientId(): string | undefined {
     const fallback = normalize(getBuildTimeGoogleClientId());
     return fallback || undefined;
+  },
+
+  getTheme(): ThemeId {
+    const storage = getStorage();
+    const saved = storage?.getItem(THEME_STORAGE_KEY);
+    return saved && VALID_THEMES.includes(saved as ThemeId)
+      ? (saved as ThemeId)
+      : DEFAULT_THEME;
+  },
+
+  saveTheme(theme: ThemeId): ThemeId {
+    const storage = getStorage();
+    storage?.setItem(THEME_STORAGE_KEY, theme);
+    return theme;
   },
 };
