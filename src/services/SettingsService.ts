@@ -63,7 +63,7 @@ function writeSettings(next: AppSettings): AppSettings {
   return normalized;
 }
 
-export function getEffectiveGoogleClientId(
+function getEffectiveGoogleClientId(
   buildTimeClientId: string | undefined = getBuildTimeGoogleClientId(),
 ): string | undefined {
   const override = readSettings().googleClientId;
@@ -94,18 +94,8 @@ export const SettingsService = {
     return readSettings().tmdbApiKey || undefined;
   },
 
-  clearTmdbApiKey(): void {
-    const current = readSettings();
-    writeSettings({ ...current, tmdbApiKey: '' });
-  },
-
   getGoogleClientId(buildTimeClientId?: string): string | undefined {
     return getEffectiveGoogleClientId(buildTimeClientId);
-  },
-
-  clearGoogleClientId(): void {
-    const current = readSettings();
-    writeSettings({ ...current, googleClientId: '' });
   },
 
   getBuildTimeGoogleClientId(): string | undefined {
