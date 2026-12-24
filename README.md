@@ -103,3 +103,9 @@ To enable the optional pre-push hook (`lint` + `typecheck`), run `git config cor
 - [`GLOSSARY.md`](GLOSSARY.md) — Canonical domain vocabulary (`Title`, `Holding`, `Run`, `Issue`, `Album`, `List`, `Shelf`, `Backup`, `Restore`, `Safety Snapshot`, etc.)
 - [`CODING_STANDARDS.md`](CODING_STANDARDS.md) — Code review and boundary guidelines
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
+
+## License
+
+Copyright (C) 2026 Chase D. Brown
+
+Bookshelf Beaver is licensed under the **GNU Affero General Public License v3.0 or later** (`AGPL-3.0-or-later`). See [`LICENSE`](LICENSE) for the full license text.
