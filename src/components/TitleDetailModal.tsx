@@ -11,8 +11,12 @@ import {
 import {
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
+  formatIssueRanges,
   formatSeasonRanges,
+  getCombinedOwnedIssues,
   getCombinedOwnedSeasons,
+  getRunCoverage,
+  parseIssueRange,
   type Holding,
   type HoldingKind,
   type List,
@@ -56,6 +60,8 @@ export function TitleDetailModal({
   const [newSeasons, setNewSeasons] = useState<number[]>(
     title.metadata.mediaType === 'tv' ? [1] : [],
   );
+  const [newIssuesText, setNewIssuesText] = useState('');
+  const [editingIssuesById, setEditingIssuesById] = useState<Record<string, string>>({});
 
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
   const {
@@ -69,6 +75,8 @@ export function TitleDetailModal({
 
   const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
   const combinedSeasons = getCombinedOwnedSeasons(title);
+  const comicMeta = title.metadata.mediaType === 'comic' ? title.metadata : undefined;
+  const combinedIssues = getCombinedOwnedIssues(title);
 
   const handleToggleList = (listId: string) => {
     const exists = title.listIds.includes(listId);
@@ -80,18 +88,39 @@ export function TitleDetailModal({
 
   const handleAddHolding = () => {
     if (!newPlatform.trim()) return;
+    const parsedIssues = comicMeta ? parseIssueRange(newIssuesText) : [];
     const holding: Holding = CollectionService.createHolding({
       kind: newKind,
       platformOrFormat: newPlatform.trim(),
       shelf: newKind === 'physical' && newShelf.trim() ? newShelf.trim() : undefined,
       notes: newNotes.trim() || undefined,
       ownedSeasons: tvMeta ? [...newSeasons].sort((a, b) => a - b) : undefined,
+      ...(parsedIssues.length > 0 ? { ownedIssues: parsedIssues } : {}),
     });
     onUpdate({ ...title, holdings: [...title.holdings, holding] });
     setShowAddHolding(false);
     setNewNotes('');
     setNewShelf('');
+    setNewIssuesText('');
     onNotify(`Added ${holding.kind} Holding: ${holding.platformOrFormat}`);
+  };
+
+  const handleSaveHoldingIssues = (holdingId: string) => {
+    const raw = editingIssuesById[holdingId] ?? '';
+    const parsed = parseIssueRange(raw);
+    onUpdate({
+      ...title,
+      holdings: title.holdings.map((h) =>
+        h.id === holdingId
+          ? { ...h, ownedIssues: parsed.length > 0 ? parsed : undefined }
+          : h,
+      ),
+    });
+    setEditingIssuesById((prev) => {
+      const next = { ...prev };
+      delete next[holdingId];
+      return next;
+    });
   };
 
   const handleUpdateHoldingShelf = (holdingId: string, shelf: string) => {
@@ -433,6 +462,52 @@ export function TitleDetailModal({
                   </>
                 )}
 
+                {title.metadata.mediaType === 'comic' && (
+                  <>
+                    <div>
+                      <div className="meta-fact-label">Publisher</div>
+                      <div className="meta-fact-value">
+                        {title.metadata.publisher}
+                        {title.metadata.imprint ? ` · ${title.metadata.imprint}` : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="meta-fact-label">Series Status</div>
+                      <div className="meta-fact-value">
+                        {title.metadata.status}
+                        {title.metadata.volume ? ` · Vol. ${title.metadata.volume}` : ''}
+                        {title.metadata.totalIssues
+                          ? ` (${title.metadata.totalIssues} issues)`
+                          : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="meta-fact-label">Writer(s)</div>
+                      <div className="meta-fact-value">
+                        {title.metadata.writers.join(', ') || '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="meta-fact-label">Artist(s)</div>
+                      <div className="meta-fact-value">
+                        {title.metadata.artists.join(', ') || '—'}
+                      </div>
+                    </div>
+                    {combinedIssues.length > 0 && (
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <div className="meta-fact-label">Owned Coverage</div>
+                        <div className="meta-fact-value" style={{ fontWeight: 600 }}>
+                          {formatIssueRanges(combinedIssues)} ({combinedIssues.length}
+                          {title.metadata.totalIssues
+                            ? `/${title.metadata.totalIssues}`
+                            : ''}{' '}
+                          unique issues)
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
                 {title.metadata.mediaType === 'game' && (
                   <>
                     <div>
@@ -562,6 +637,17 @@ export function TitleDetailModal({
                       placeholder="e.g. Steelbook, Collector's Edition, gift..."
                     />
                   </div>
+                  {comicMeta && (
+                    <div className="field full">
+                      <label>Issues covered by this Holding (optional)</label>
+                      <input
+                        className="input"
+                        value={newIssuesText}
+                        onChange={(e) => setNewIssuesText(e.target.value)}
+                        placeholder="e.g. 1-12, 14, 18-20 (leave blank for standalone)"
+                      />
+                    </div>
+                  )}
                   {tvMeta && (
                     <div className="field full">
                       <label>Seasons covered by this Holding</label>
@@ -648,6 +734,52 @@ export function TitleDetailModal({
                     </div>
                   )}
 
+                  {comicMeta && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+                        Issues covered on this Holding:
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          className="input"
+                          style={{ maxWidth: 260, padding: '5px 8px', fontSize: 12.5 }}
+                          value={
+                            editingIssuesById[holding.id] !== undefined
+                              ? editingIssuesById[holding.id]
+                              : holding.ownedIssues && holding.ownedIssues.length > 0
+                                ? formatIssueRanges(holding.ownedIssues).replace(/#/g, '')
+                                : ''
+                          }
+                          onChange={(e) =>
+                            setEditingIssuesById((prev) => ({
+                              ...prev,
+                              [holding.id]: e.target.value,
+                            }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveHoldingIssues(holding.id);
+                          }}
+                          placeholder="e.g. 1-12, 14 (blank for standalone)"
+                        />
+                        {editingIssuesById[holding.id] !== undefined && (
+                          <button
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleSaveHoldingIssues(holding.id)}
+                          >
+                            Save
+                          </button>
+                        )}
+                        {editingIssuesById[holding.id] === undefined &&
+                          holding.ownedIssues &&
+                          holding.ownedIssues.length > 0 && (
+                            <span className="badge badge-neutral">
+                              {holding.ownedIssues.length} issues
+                            </span>
+                          )}
+                      </div>
+                    </div>
+                  )}
+
                   {tvMeta && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -674,6 +806,68 @@ export function TitleDetailModal({
               ))}
             </div>
           </div>
+
+          {/* Comic Runs */}
+          {comicMeta && comicMeta.runs.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 className="panel-title">Creator Runs ({comicMeta.runs.length})</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {comicMeta.runs.map((run, idx) => {
+                  const coverage = getRunCoverage(combinedIssues, run);
+                  const rangeLabel =
+                    run.startIssue !== undefined && run.endIssue !== undefined
+                      ? `#${run.startIssue}–#${run.endIssue}`
+                      : run.startIssue !== undefined
+                        ? `#${run.startIssue}+`
+                        : undefined;
+                  return (
+                    <div
+                      key={`${run.label}-${idx}`}
+                      className="holding-card"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                          {run.label}
+                          {rangeLabel ? ` (${rangeLabel})` : ''}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          {[
+                            run.writers.length > 0 ? `Writer: ${run.writers.join(', ')}` : '',
+                            run.artists.length > 0 ? `Art: ${run.artists.join(', ')}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </div>
+                      {combinedIssues.length > 0 && (
+                        <span
+                          className={`badge ${
+                            coverage.total !== undefined && coverage.owned >= coverage.total
+                              ? 'badge-physical'
+                              : coverage.owned > 0
+                                ? 'badge-accent'
+                                : 'badge-neutral'
+                          }`}
+                        >
+                          {coverage.total !== undefined
+                            ? `${coverage.owned} / ${coverage.total} issues`
+                            : `${coverage.owned} issues`}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Music Tracklist */}
           {title.metadata.mediaType === 'music' && title.metadata.tracklist.length > 0 && (

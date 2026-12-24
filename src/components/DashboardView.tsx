@@ -16,7 +16,7 @@ import {
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 
-const MEDIA_ORDER: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
+const MEDIA_ORDER: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
 
 export function DashboardView({
   titles,

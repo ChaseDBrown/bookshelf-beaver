@@ -105,6 +105,16 @@ export const MetadataSourceService = {
       };
     }
 
+    if (mediaType === 'comic') {
+      return {
+        source,
+        mode: 'fallback',
+        notice:
+          'Comic Vine requires a server proxy or API key in zero-backend mode. Showing fallback catalog results.',
+        candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
+      };
+    }
+
     if (mediaType === 'movie' || mediaType === 'tv') {
       const tmdbKey = SettingsService.getTmdbApiKey();
       if (!tmdbKey) {

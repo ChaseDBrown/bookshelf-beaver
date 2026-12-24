@@ -1,4 +1,6 @@
 import type {
+  ComicMetadata,
+  ComicRun,
   Holding,
   MatchInfo,
   MediaMetadata,
@@ -21,6 +23,10 @@ const COVER_STYLES: Record<MediaType, { coverGradient: string; coverAccent: stri
   book: {
     coverGradient: 'linear-gradient(155deg, #6d5540 0%, #3d2e21 60%, #1f1710 100%)',
     coverAccent: '#f2dcc4',
+  },
+  comic: {
+    coverGradient: 'linear-gradient(155deg, #7a4236 0%, #40211c 60%, #1d0f0d 100%)',
+    coverAccent: '#f5ccb8',
   },
   game: {
     coverGradient: 'linear-gradient(155deg, #335c54 0%, #1a332e 60%, #0d1a17 100%)',
@@ -56,6 +62,13 @@ export interface DefaultMetadataHints {
   publisher?: string;
   isbn?: string;
   pageCount?: number;
+  imprint?: string;
+  volume?: number;
+  writers?: string[];
+  artists?: string[];
+  runs?: ComicRun[];
+  totalIssues?: number;
+  comicStatus?: ComicMetadata['status'];
   platforms?: string[];
   ownedSeasons?: number[];
   totalSeasons?: number;
@@ -116,6 +129,25 @@ export function buildDefaultMetadata(
         ...ratingField,
         synopsis: hints.synopsis ?? '',
       };
+    case 'comic': {
+      const writers =
+        hints.writers && hints.writers.length > 0 ? hints.writers : [creator];
+      const artists = hints.artists?.filter(Boolean) ?? [];
+      return {
+        mediaType: 'comic',
+        publisher: hints.publisher?.trim() || 'Unknown',
+        ...(hints.imprint?.trim() ? { imprint: hints.imprint.trim() } : {}),
+        ...(hints.volume !== undefined ? { volume: hints.volume } : {}),
+        writers,
+        artists,
+        runs: hints.runs ?? [],
+        ...(hints.totalIssues !== undefined ? { totalIssues: hints.totalIssues } : {}),
+        status: hints.comicStatus ?? 'Unknown',
+        genres,
+        ...ratingField,
+        synopsis: hints.synopsis ?? '',
+      };
+    }
     case 'game':
       return {
         mediaType: 'game',

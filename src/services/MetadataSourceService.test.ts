@@ -20,6 +20,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(MetadataSourceService.getSourceForMediaType('movie')).toBe('TMDB');
       expect(MetadataSourceService.getSourceForMediaType('tv')).toBe('TMDB');
       expect(MetadataSourceService.getSourceForMediaType('book')).toBe('Open Library');
+      expect(MetadataSourceService.getSourceForMediaType('comic')).toBe('Comic Vine');
       expect(MetadataSourceService.getSourceForMediaType('game')).toBe('IGDB');
       expect(MetadataSourceService.getSourceForMediaType('music')).toBe('MusicBrainz');
     });
@@ -162,6 +163,19 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.candidates[0].title).toBe('Elden Ring');
     });
 
+    it('falls back with a proxy/key notice for Comic Vine without calling fetch', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Saga', 'comic');
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(res.mode).toBe('fallback');
+      expect(res.source).toBe('Comic Vine');
+      expect(res.notice).toMatch(/Comic Vine/i);
+      expect(res.candidates[0].title).toBe('Saga');
+    });
+
     it('falls back locally with a notice on network errors or rate limits', async () => {
       vi.stubGlobal(
         'fetch',
@@ -194,7 +208,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
     it('returns a simulated fallback candidate plus capped catalog suggestions for unknown typed queries', async () => {
       vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
 
-      const types: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
+      const types: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
       for (const mediaType of types) {
         const res = await MetadataSourceService.searchWithStatus('Quantum Beaver Odyssey', mediaType);
         expect(res.mode).toBe('fallback');

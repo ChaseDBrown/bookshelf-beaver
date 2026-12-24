@@ -1,4 +1,5 @@
 import {
+  BookMarked,
   BookOpen,
   Disc3,
   Film,
@@ -21,6 +22,8 @@ export function MediaTypeIcon({
       return <Tv size={size} />;
     case 'book':
       return <BookOpen size={size} />;
+    case 'comic':
+      return <BookMarked size={size} />;
     case 'game':
       return <Gamepad2 size={size} />;
     case 'music':
@@ -83,7 +86,9 @@ export function PosterArt({
     >
       <div className="poster-glow" />
       <div className="poster-top">
-        <span className="poster-type-chip">{mediaType === 'music' ? 'Album' : mediaType}</span>
+        <span className="poster-type-chip">
+          {mediaType === 'music' ? 'Album' : mediaType === 'comic' ? 'Comic' : mediaType}
+        </span>
         {matchStatus && matchStatus !== 'matched' && (
           <span
             className={`poster-match-dot ${matchStatus}`}
