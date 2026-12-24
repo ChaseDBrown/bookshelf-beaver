@@ -115,6 +115,33 @@ describe('ImportService', () => {
       expect(rows[4].ownedSeasons).toBeUndefined();
     });
 
+    it('parses allSeasons tokens (all, complete, complete series, full, full series) case-insensitively', () => {
+      const csv = [
+        'title,type,format,seasons',
+        'Show A,tv,Blu-ray,all',
+        'Show B,tv,Blu-ray,COMPLETE',
+        'Show C,tv,DVD,Complete Series',
+        'Show D,tv,Blu-ray,full',
+        'Show E,tv,Blu-ray,Full   Series',
+        'Show F,tv,Blu-ray,"1-2, all"',
+        'Movie G,movie,Blu-ray,Complete Series',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(7);
+
+      for (let i = 0; i < 5; i++) {
+        expect(rows[i].allSeasons).toBe(true);
+        expect(rows[i].ownedSeasons).toBeUndefined();
+      }
+
+      expect(rows[5].allSeasons).toBe(true);
+      expect(rows[5].ownedSeasons).toEqual([1, 2]);
+
+      expect(rows[6].mediaType).toBe('movie');
+      expect(rows[6].allSeasons).toBeUndefined();
+    });
+
     it('skips blank lines and rows with empty titles', () => {
       const csv = [
         'title,format',
@@ -686,6 +713,93 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], [rows[1]]);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('unmatched');
+    });
+
+    it('expands allSeasons on commit when a TV match provides totalSeasons > 0', () => {
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-all-matched',
+          mediaType: 'tv',
+          title: 'Matched Show',
+          year: 2018,
+          holdingKind: 'physical',
+          platformOrFormat: 'Blu-ray Box Set',
+          allSeasons: true,
+          resolution: 'create_new',
+          autoMatchCandidate: {
+            externalId: 'tmdb-tv-999',
+            source: 'TMDB',
+            mediaType: 'tv',
+            title: 'Matched Show',
+            year: 2018,
+            confidence: 0.95,
+            subtitle: 'TV Series · 4 seasons',
+            coverGradient: 'linear-gradient(155deg, #000 0%, #111 100%)',
+            coverAccent: '#fff',
+            coverMonogram: 'MS',
+            metadata: {
+              mediaType: 'tv',
+              creator: 'Creator',
+              cast: [],
+              totalSeasons: 4,
+              status: 'Ended',
+              genres: ['Drama'],
+              synopsis: 'Test show.',
+            },
+          },
+        },
+        {
+          id: 'imp-all-unmatched',
+          mediaType: 'tv',
+          title: 'Unmatched Show',
+          year: 2020,
+          holdingKind: 'physical',
+          platformOrFormat: 'DVD',
+          allSeasons: true,
+          resolution: 'create_new',
+        },
+      ];
+
+      const result = ImportService.commitImport([], rows);
+      const matched = result.titles.find((t) => t.title === 'Matched Show');
+      const unmatched = result.titles.find((t) => t.title === 'Unmatched Show');
+
+      expect(matched?.holdings[0].allSeasons).toBe(true);
+      expect(matched?.holdings[0].ownedSeasons).toEqual([1, 2, 3, 4]);
+      expect(getCombinedOwnedSeasons(matched!)).toEqual([1, 2, 3, 4]);
+
+      expect(unmatched?.holdings[0].allSeasons).toBe(true);
+      expect(unmatched?.holdings[0].ownedSeasons).toBeUndefined();
+    });
+
+    it('expands allSeasons when attaching a holding to an existing matched TV Title', () => {
+      const existingTv = SEED_TITLES.find((t) => t.mediaType === 'tv' && t.match.status === 'matched');
+      expect(existingTv).toBeDefined();
+      const totalSeasons =
+        existingTv!.metadata.mediaType === 'tv' ? existingTv!.metadata.totalSeasons : 0;
+      expect(totalSeasons).toBeGreaterThan(0);
+
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-attach-all',
+          mediaType: 'tv',
+          title: existingTv!.title,
+          holdingKind: 'physical',
+          platformOrFormat: 'Complete Series Box Set',
+          allSeasons: true,
+          existingTitleId: existingTv!.id,
+          existingTitleName: existingTv!.title,
+          resolution: 'attach_holding',
+        },
+      ];
+
+      const result = ImportService.commitImport([existingTv!], rows);
+      const updated = result.titles.find((t) => t.id === existingTv!.id)!;
+      const attached = updated.holdings[updated.holdings.length - 1];
+      expect(attached.allSeasons).toBe(true);
+      expect(attached.ownedSeasons).toEqual(
+        Array.from({ length: totalSeasons }, (_, i) => i + 1),
+      );
     });
   });
 });

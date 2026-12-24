@@ -29,6 +29,11 @@ import { getTitlePrimaryCreator } from '../domain/collectionQueries';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
+import {
+  applyCandidateToTitle,
+  expandAllSeasonsHoldings,
+  toggleHoldingSeason,
+} from '../domain/title';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 export function TitleDetailModal({
@@ -228,15 +233,9 @@ export function TitleDetailModal({
   };
 
   const handleToggleHoldingSeason = (holdingId: string, season: number) => {
-    const nextHoldings = title.holdings.map((h) => {
-      if (h.id !== holdingId) return h;
-      const current = h.ownedSeasons ?? [];
-      const exists = current.includes(season);
-      const updated = exists
-        ? current.filter((s) => s !== season)
-        : [...current, season].sort((a, b) => a - b);
-      return { ...h, ownedSeasons: updated };
-    });
+    const nextHoldings = title.holdings.map((h) =>
+      h.id === holdingId ? toggleHoldingSeason(h, season) : h,
+    );
     onUpdate({ ...title, holdings: nextHoldings });
   };
 
@@ -250,29 +249,19 @@ export function TitleDetailModal({
   };
 
   const handleApplyCandidate = (candidate: MetadataCandidate) => {
-    onUpdate({
-      ...title,
-      title: candidate.title,
-      year: candidate.year ?? title.year,
-      coverGradient: candidate.coverGradient,
-      coverAccent: candidate.coverAccent,
-      coverMonogram: candidate.coverMonogram,
-      metadata: candidate.metadata,
-      match: {
-        status: 'matched',
-        source: candidate.source,
-        externalId: candidate.externalId,
-        confidence: candidate.confidence,
-        matchedAt: new Date().toISOString(),
-      },
-    });
+    onUpdate(applyCandidateToTitle(title, candidate));
     setShowMatchDrawer(false);
     onNotify(`Matched to ${candidate.source}: ${candidate.title}`);
   };
 
   const handleConfirmMatch = () => {
+    const nextHoldings =
+      tvMeta && tvMeta.totalSeasons > 0
+        ? expandAllSeasonsHoldings(title.holdings, tvMeta.totalSeasons)
+        : title.holdings;
     onUpdate({
       ...title,
+      holdings: nextHoldings,
       match: {
         ...title.match,
         status: 'matched',
@@ -791,6 +780,9 @@ export function TitleDetailModal({
                       <span style={{ fontWeight: 650, fontSize: 14 }}>
                         {holding.platformOrFormat}
                       </span>
+                      {holding.allSeasons && (
+                        <span className="badge badge-accent">Complete Series</span>
+                      )}
                       {holding.notes && (
                         <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                           — {holding.notes}
