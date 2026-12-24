@@ -121,16 +121,12 @@ export function ImportWizardModal({
       merged,
     } = ImportService.commitImport(existingTitles, rows, existingLists);
     const createdLists = nextLists.length - existingLists.length;
-    const listsNote =
+    const summary =
       createdLists > 0
-        ? ` and created ${createdLists} new List${createdLists === 1 ? '' : 's'}`
-        : '';
+        ? `Imported ${created} new Title${created === 1 ? '' : 's'}, merged ${merged} Holding${merged === 1 ? '' : 's'}, and created ${createdLists} new List${createdLists === 1 ? '' : 's'}`
+        : `Imported ${created} new Title${created === 1 ? '' : 's'} and merged ${merged} Holding${merged === 1 ? '' : 's'}`;
 
-    onCommit(
-      nextTitles,
-      nextLists,
-      `Imported ${created} new Title${created === 1 ? '' : 's'}, merged ${merged} Holding${merged === 1 ? '' : 's'}${listsNote}`,
-    );
+    onCommit(nextTitles, nextLists, summary);
     onClose();
   };
 
