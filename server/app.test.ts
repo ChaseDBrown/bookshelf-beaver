@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SHELVES, SEED_LISTS, SEED_TITLES } from '../src/data/seed';
 import type { Holding, List, Title } from '../src/domain/types';
+import { ImportService, type ImportCandidatePayload } from '../src/services/ImportService';
 import { buildApp } from './app';
 
 let app: ReturnType<typeof buildApp>;
@@ -334,6 +339,82 @@ describe('Fastify + SQLite API', () => {
         expect(fallbackBody.candidates[0].title).toBe('Arrival');
       } finally {
         await customApp.close();
+      }
+    });
+  });
+
+  describe('Local importer endpoints', () => {
+    it('validates path and reads a Calibre fixture via POST /api/import/calibre with Smart Merge', async () => {
+      const badReq = await app.inject({
+        method: 'POST',
+        url: '/api/import/calibre',
+        payload: { path: '' },
+      });
+      expect(badReq.statusCode).toBe(400);
+
+      const dir = mkdtempSync(path.join(tmpdir(), 'api-calibre-'));
+      try {
+        const db = new DatabaseSync(path.join(dir, 'metadata.db'));
+        db.exec(`
+          CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL, pubdate TEXT);
+          CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+          CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER NOT NULL, author INTEGER NOT NULL);
+          CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER NOT NULL, format TEXT NOT NULL);
+          INSERT INTO books (id, title, pubdate) VALUES (1, 'Project Hail Mary', '2021-05-04 00:00:00+00:00');
+          INSERT INTO authors (id, name) VALUES (1, 'Andy Weir');
+          INSERT INTO books_authors_link (id, book, author) VALUES (1, 1, 1);
+          INSERT INTO data (id, book, format) VALUES (1, 1, 'EPUB');
+        `);
+        db.close();
+
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/import/calibre',
+          payload: { path: dir },
+        });
+        expect(res.statusCode).toBe(200);
+        const body = res.json() as { candidates: ImportCandidatePayload[] };
+        expect(body.candidates).toHaveLength(1);
+        expect(body.candidates[0].platformOrFormat).toBe('Calibre EPUB');
+
+        const draftRows = ImportService.candidatesToDraftRows(body.candidates, SEED_TITLES);
+        expect(draftRows[0].resolution).toBe('attach_holding');
+        expect(draftRows[0].existingTitleName).toBe('Project Hail Mary');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('validates path and scans an MP3 folder via POST /api/import/mp3', async () => {
+      const badReq = await app.inject({
+        method: 'POST',
+        url: '/api/import/mp3',
+        payload: {},
+      });
+      expect(badReq.statusCode).toBe(400);
+
+      const missingRes = await app.inject({
+        method: 'POST',
+        url: '/api/import/mp3',
+        payload: { path: '/nonexistent/path/for/mp3/import' },
+      });
+      expect(missingRes.statusCode).toBe(404);
+
+      const dir = mkdtempSync(path.join(tmpdir(), 'api-mp3-'));
+      try {
+        writeFileSync(path.join(dir, 'sample.mp3'), Buffer.from('not-real-audio'));
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/import/mp3',
+          payload: { path: dir },
+        });
+        expect(res.statusCode).toBe(200);
+        const body = res.json() as { candidates: ImportCandidatePayload[] };
+        expect(body.candidates).toHaveLength(1);
+        expect(body.candidates[0].mediaType).toBe('music');
+        expect(body.candidates[0].platformOrFormat).toBe('Local MP3');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   });

@@ -4,9 +4,25 @@ import type {
   ImportSourceKind,
   MediaType,
   Title,
+  Track,
 } from '../domain/types';
 import { generateId } from './CollectionService';
 import { MetadataSourceService } from './MetadataSourceService';
+
+export interface ImportCandidatePayload {
+  mediaType: MediaType;
+  title: string;
+  subtitle?: string;
+  year?: number;
+  creators?: string[];
+  publisher?: string;
+  isbn?: string;
+  holdingKind: HoldingKind;
+  platformOrFormat: string;
+  notes?: string;
+  trackCount?: number;
+  tracks?: Track[];
+}
 
 export interface ImportSourcePreset {
   kind: ImportSourceKind;
@@ -38,7 +54,7 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     kind: 'calibre_library',
     label: 'Calibre Library',
     mediaTypeHint: 'Books',
-    description: 'Simulate scanning a local Calibre folder (metadata.db) for EPUB, AZW3, and PDF ebooks.',
+    description: 'Scan a local Calibre folder (metadata.db) read-only for ebooks, authors, publishers, and ISBNs.',
     acceptsCsv: false,
   },
   {
@@ -53,7 +69,7 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     kind: 'mp3_folder',
     label: 'MP3 Folder Scan',
     mediaTypeHint: 'Music Albums',
-    description: 'Simulate reading ID3 tags from a folder of MP3 files and grouping them into Albums.',
+    description: 'Read ID3 tags from a local folder of MP3 files and group tracks into Albums.',
     acceptsCsv: false,
   },
 ];
@@ -130,7 +146,71 @@ function attachDuplicateDetection(
   });
 }
 
+function candidatesToDraftRows(
+  candidates: ImportCandidatePayload[],
+  existingTitles: Title[],
+): ImportDraftRow[] {
+  const rows: Omit<
+    ImportDraftRow,
+    'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'
+  >[] = candidates.map((cand) => ({
+    id: generateId('imp'),
+    mediaType: cand.mediaType,
+    title: cand.title,
+    year: cand.year,
+    holdingKind: cand.holdingKind,
+    platformOrFormat: cand.platformOrFormat,
+    notes: cand.notes,
+    creatorHint: cand.creators?.[0] ?? cand.subtitle,
+    publisherHint: cand.publisher,
+    isbnHint: cand.isbn,
+    trackCountHint: cand.trackCount ?? cand.tracks?.length,
+    tracklistHint: cand.tracks,
+  }));
+
+  return attachDuplicateDetection(rows, existingTitles);
+}
+
+async function fetchImportCandidates(
+  endpoint: string,
+  targetPath: string,
+  existingTitles: Title[],
+): Promise<ImportDraftRow[]> {
+  const trimmed = targetPath.trim();
+  if (!trimmed) {
+    throw new Error('Please enter a local folder or file path.');
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: trimmed }),
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    candidates?: ImportCandidatePayload[];
+    error?: string;
+  };
+
+  if (!res.ok) {
+    throw new Error(payload.error ?? `Import request failed (HTTP ${res.status}).`);
+  }
+
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
+  return candidatesToDraftRows(candidates, existingTitles);
+}
+
 export const ImportService = {
+  candidatesToDraftRows,
+
+  async importFromCalibrePath(path: string, existingTitles: Title[]): Promise<ImportDraftRow[]> {
+    return fetchImportCandidates('/api/import/calibre', path, existingTitles);
+  },
+
+  async importFromMp3Folder(path: string, existingTitles: Title[]): Promise<ImportDraftRow[]> {
+    return fetchImportCandidates('/api/import/mp3', path, existingTitles);
+  },
+
   parseCsvText(
     sourceKind: ImportSourceKind,
     csvText: string,

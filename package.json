@@ -17,6 +17,7 @@
   "dependencies": {
     "fastify": "^5.12.10",
     "lucide-react": "^0.469.0",
+    "music-metadata": "^13.6.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -158,6 +158,8 @@ export interface ImportDraftRow {
   ownedSeasons?: number[];
   /** Extra parsed hints from CSV/Calibre/MP3 tags */
   creatorHint?: string;
+  publisherHint?: string;
+  isbnHint?: string;
   trackCountHint?: number;
   tracklistHint?: Track[];
   existingTitleId?: string;

@@ -2,6 +2,11 @@ import Fastify from 'fastify';
 import type { Holding, List, MediaType, Title } from '../src/domain/types';
 import { createDatabase, DEFAULT_DATABASE_PATH } from './db';
 import {
+  ImporterError,
+  importCalibreLibrary,
+  importMp3Folder,
+} from './importers';
+import {
   createMetadataService,
   type MetadataServiceOptions,
 } from './metadata';
@@ -215,6 +220,43 @@ export function buildApp(options: BuildAppOptions = {}) {
       return metadataService.search(query, rawType as MediaType);
     },
   );
+
+  // Local Importers
+  app.post<{ Body: { path?: string } }>('/api/import/calibre', async (req, reply) => {
+    const inputPath = req.body?.path;
+    if (typeof inputPath !== 'string' || !inputPath.trim()) {
+      return reply
+        .code(400)
+        .send({ error: 'A Calibre library folder or metadata.db path is required.' });
+    }
+    try {
+      const candidates = importCalibreLibrary(inputPath);
+      return { candidates };
+    } catch (err) {
+      if (err instanceof ImporterError) {
+        return reply.code(err.statusCode).send({ error: err.message });
+      }
+      const msg = err instanceof Error ? err.message : 'Failed to read Calibre library.';
+      return reply.code(400).send({ error: msg });
+    }
+  });
+
+  app.post<{ Body: { path?: string } }>('/api/import/mp3', async (req, reply) => {
+    const folderPath = req.body?.path;
+    if (typeof folderPath !== 'string' || !folderPath.trim()) {
+      return reply.code(400).send({ error: 'An MP3 folder path is required.' });
+    }
+    try {
+      const candidates = await importMp3Folder(folderPath);
+      return { candidates };
+    } catch (err) {
+      if (err instanceof ImporterError) {
+        return reply.code(err.statusCode).send({ error: err.message });
+      }
+      const msg = err instanceof Error ? err.message : 'Failed to scan MP3 folder.';
+      return reply.code(400).send({ error: msg });
+    }
+  });
 
   return app;
 }
