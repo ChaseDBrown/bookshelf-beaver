@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import type { MediaType } from '../domain/types';
 import { MetadataSourceService } from './MetadataSourceService';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('MetadataSourceService', () => {
   describe('getSourceForMediaType', () => {
@@ -14,7 +18,72 @@ describe('MetadataSourceService', () => {
     });
   });
 
-  describe('search', () => {
+  describe('search and searchWithStatus', () => {
+    it('returns live backend candidates and clears last notice on success', async () => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            source: 'TMDB',
+            mode: 'live',
+            candidates: [
+              {
+                ...MOCK_METADATA_CATALOG[0],
+                externalId: 'tmdb-movie-157336',
+                title: 'Interstellar',
+                confidence: 0.99,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Interstellar', 'movie');
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/metadata/search?query=Interstellar&mediaType=movie',
+      );
+      expect(res.mode).toBe('live');
+      expect(res.notice).toBeUndefined();
+      expect(res.candidates[0].title).toBe('Interstellar');
+      expect(MetadataSourceService.getLastNotice()).toBeUndefined();
+    });
+
+    it('surfaces fallback notice returned by the backend proxy', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              source: 'TMDB',
+              mode: 'fallback',
+              notice: 'TMDB is not configured (missing TMDB_API_KEY). Showing fallback results.',
+              candidates: [MOCK_METADATA_CATALOG[0]],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      );
+
+      const res = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toContain('TMDB_API_KEY');
+      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
+    });
+
+    it('falls back locally with a notice when the backend proxy is unreachable', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')),
+      );
+
+      const res = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toContain('offline');
+      expect(res.candidates[0].title).toBe('Arrival');
+      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
+    });
+
     it('returns the full catalog when query is empty or whitespace', async () => {
       const results = await MetadataSourceService.search('   ');
       expect(results).toHaveLength(MOCK_METADATA_CATALOG.length);
@@ -26,7 +95,9 @@ describe('MetadataSourceService', () => {
       expect(results.every((c) => c.mediaType === 'game')).toBe(true);
     });
 
-    it('scores exact, substring, query-contains-title, subtitle, and token matches in order', async () => {
+    it('scores exact, substring, query-contains-title, subtitle, and token matches in fallback mode', async () => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
+
       const exact = await MetadataSourceService.search('Arrival', 'movie');
       expect(exact[0].title).toBe('Arrival');
       expect(exact[0].confidence).toBe(0.99);
@@ -43,7 +114,6 @@ describe('MetadataSourceService', () => {
       expect(subtitleMatch.length).toBeGreaterThanOrEqual(2);
       expect(subtitleMatch.every((c) => c.confidence === 0.82)).toBe(true);
 
-      // 2-token query where 1 token matches title/subtitle without containing full title -> 0.5 + (1/2) * 0.4 = 0.7
       const tokenMatch = await MetadataSourceService.search('Past Zzzunknown', 'movie');
       expect(tokenMatch[0].title).toBe('Past Lives');
       expect(tokenMatch[0].confidence).toBeCloseTo(0.7, 5);
@@ -55,6 +125,8 @@ describe('MetadataSourceService', () => {
     });
 
     it('returns a simulated fallback candidate plus capped catalog suggestions for unknown typed queries', async () => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
+
       const types: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
       for (const mediaType of types) {
         const results = await MetadataSourceService.search('Quantum Beaver Odyssey', mediaType);
@@ -90,12 +162,10 @@ describe('MetadataSourceService', () => {
 
     it('returns undefined when the best score is below the 0.7 threshold', () => {
       expect(MetadataSourceService.findBestMatch('No Such Movie Anywhere', 'movie')).toBeUndefined();
-      // 1 of 3 tokens matches -> 0.5 + (1/3)*0.4 ≈ 0.633 (< 0.7)
       expect(MetadataSourceService.findBestMatch('Past Foo Bar', 'movie')).toBeUndefined();
     });
 
     it('returns a match when the score meets the 0.7 threshold', () => {
-      // 1 of 2 tokens matches -> 0.5 + (1/2)*0.4 = 0.7
       const match = MetadataSourceService.findBestMatch('Past Foo', 'movie');
       expect(match?.title).toBe('Past Lives');
       expect(match?.confidence).toBeCloseTo(0.7, 5);

@@ -253,4 +253,88 @@ describe('Fastify + SQLite API', () => {
       expect(body.shelves).toEqual(DEFAULT_SHELVES);
     });
   });
+
+  describe('Metadata proxy endpoints', () => {
+    it('returns provider status without exposing secrets', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/metadata/providers' });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { providers: Array<{ source: string; configured: boolean }> };
+      expect(body.providers.map((p) => p.source)).toEqual([
+        'TMDB',
+        'Open Library',
+        'IGDB',
+        'MusicBrainz',
+      ]);
+    });
+
+    it('rejects missing or invalid mediaType on /api/metadata/search', async () => {
+      const missing = await app.inject({
+        method: 'GET',
+        url: '/api/metadata/search?query=Dune',
+      });
+      expect(missing.statusCode).toBe(400);
+
+      const invalid = await app.inject({
+        method: 'GET',
+        url: '/api/metadata/search?query=Dune&mediaType=podcast',
+      });
+      expect(invalid.statusCode).toBe(400);
+    });
+
+    it('proxies live results when injected fetch succeeds and falls back when unconfigured', async () => {
+      const customApp = buildApp({
+        databasePath: ':memory:',
+        metadata: {
+          config: { tmdbApiKey: undefined },
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                docs: [
+                  {
+                    key: '/works/OL1W',
+                    title: 'Live Book Result',
+                    author_name: ['Jane Doe'],
+                    first_publish_year: 2023,
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+        },
+      });
+      try {
+        const liveRes = await customApp.inject({
+          method: 'GET',
+          url: '/api/metadata/search?query=Live%20Book&mediaType=book',
+        });
+        expect(liveRes.statusCode).toBe(200);
+        const liveBody = liveRes.json() as {
+          source: string;
+          mode: string;
+          candidates: Array<{ title: string }>;
+        };
+        expect(liveBody.source).toBe('Open Library');
+        expect(liveBody.mode).toBe('live');
+        expect(liveBody.candidates[0].title).toBe('Live Book Result');
+
+        const fallbackRes = await customApp.inject({
+          method: 'GET',
+          url: '/api/metadata/search?query=Arrival&mediaType=movie',
+        });
+        expect(fallbackRes.statusCode).toBe(200);
+        const fallbackBody = fallbackRes.json() as {
+          source: string;
+          mode: string;
+          notice?: string;
+          candidates: Array<{ title: string }>;
+        };
+        expect(fallbackBody.source).toBe('TMDB');
+        expect(fallbackBody.mode).toBe('fallback');
+        expect(fallbackBody.notice).toContain('TMDB_API_KEY');
+        expect(fallbackBody.candidates[0].title).toBe('Arrival');
+      } finally {
+        await customApp.close();
+      }
+    });
+  });
 });

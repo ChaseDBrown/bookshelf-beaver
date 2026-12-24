@@ -59,6 +59,7 @@ export function TitleDetailModal({
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
   const [matchQuery, setMatchQuery] = useState(title.title);
   const [candidates, setCandidates] = useState<MetadataCandidate[]>([]);
+  const [matchNotice, setMatchNotice] = useState<string | undefined>();
   const [searching, setSearching] = useState(false);
 
   const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
@@ -121,15 +122,19 @@ export function TitleDetailModal({
   const handleOpenMatch = async () => {
     setShowMatchDrawer(true);
     setSearching(true);
-    const results = await MetadataSourceService.search(title.title, title.mediaType);
-    setCandidates(results);
+    setMatchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(title.title, title.mediaType);
+    setCandidates(response.candidates);
+    setMatchNotice(response.notice);
     setSearching(false);
   };
 
   const handleRunMatchSearch = async () => {
     setSearching(true);
-    const results = await MetadataSourceService.search(matchQuery, title.mediaType);
-    setCandidates(results);
+    setMatchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(matchQuery, title.mediaType);
+    setCandidates(response.candidates);
+    setMatchNotice(response.notice);
     setSearching(false);
   };
 
@@ -257,40 +262,61 @@ export function TitleDetailModal({
                   Searching {MEDIA_TYPE_META[title.mediaType].source}...
                 </div>
               ) : (
-                <div className="candidate-list">
-                  {candidates.map((cand) => (
-                    <div key={cand.externalId} className="candidate-card">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                        <PosterArt
-                          gradient={cand.coverGradient}
-                          accent={cand.coverAccent}
-                          monogram={cand.coverMonogram}
-                          mediaType={cand.mediaType}
-                          size="mini"
-                        />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-                            {cand.title} {cand.year ? `(${cand.year})` : ''}
-                          </div>
-                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                            {cand.subtitle}
+                <>
+                  {matchNotice && (
+                    <div
+                      role="note"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                      <span>{matchNotice}</span>
+                    </div>
+                  )}
+                  <div className="candidate-list">
+                    {candidates.map((cand) => (
+                      <div key={cand.externalId} className="candidate-card">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                          <PosterArt
+                            gradient={cand.coverGradient}
+                            accent={cand.coverAccent}
+                            monogram={cand.coverMonogram}
+                            mediaType={cand.mediaType}
+                            size="mini"
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                              {cand.title} {cand.year ? `(${cand.year})` : ''}
+                            </div>
+                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                              {cand.subtitle}
+                            </div>
                           </div>
                         </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                          <span className="badge badge-accent">
+                            {Math.round(cand.confidence * 100)}% match
+                          </span>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleApplyCandidate(cand)}
+                          >
+                            Apply
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                        <span className="badge badge-accent">
-                          {Math.round(cand.confidence * 100)}% match
-                        </span>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleApplyCandidate(cand)}
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}

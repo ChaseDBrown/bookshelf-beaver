@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Plus, Search, Sparkles, X } from 'lucide-react';
 import {
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
@@ -36,6 +36,7 @@ export function AddTitleModal({
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<MetadataCandidate[]>([]);
+  const [searchNotice, setSearchNotice] = useState<string | undefined>();
   const [selectedCandidate, setSelectedCandidate] = useState<MetadataCandidate | null>(null);
 
   // Separate Physical & Digital Holding state so both can be entered simultaneously
@@ -63,6 +64,7 @@ export function AddTitleModal({
     setDigitalPlatform(PLATFORM_SUGGESTIONS[next].digital[0]);
     setSelectedCandidate(null);
     setResults([]);
+    setSearchNotice(undefined);
   };
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
@@ -97,8 +99,10 @@ export function AddTitleModal({
 
   const handleSearch = async () => {
     setSearching(true);
-    const items = await MetadataSourceService.search(query, mediaType);
-    setResults(items);
+    setSearchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(query, mediaType);
+    setResults(response.candidates);
+    setSearchNotice(response.notice);
     setSearching(false);
   };
 
@@ -272,46 +276,69 @@ export function AddTitleModal({
                 <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   Searching {MEDIA_TYPE_META[mediaType].source}...
                 </div>
-              ) : results.length > 0 ? (
-                <div className="candidate-list">
-                  {results.map((cand) => {
-                    const isSelected = selectedCandidate?.externalId === cand.externalId;
-                    return (
-                      <div
-                        key={cand.externalId}
-                        className="candidate-card"
-                        style={{
-                          cursor: 'pointer',
-                          borderColor: isSelected ? 'var(--accent)' : undefined,
-                          background: isSelected ? 'var(--accent-soft)' : undefined,
-                        }}
-                        onClick={() => setSelectedCandidate(cand)}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                          <PosterArt
-                            gradient={cand.coverGradient}
-                            accent={cand.coverAccent}
-                            monogram={cand.coverMonogram}
-                            mediaType={cand.mediaType}
-                            size="mini"
-                          />
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-                              {cand.title} {cand.year ? `(${cand.year})` : ''}
+              ) : (
+                <>
+                  {searchNotice && (
+                    <div
+                      role="note"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                      <span>{searchNotice}</span>
+                    </div>
+                  )}
+                  {results.length > 0 ? (
+                    <div className="candidate-list">
+                      {results.map((cand) => {
+                        const isSelected = selectedCandidate?.externalId === cand.externalId;
+                        return (
+                          <div
+                            key={cand.externalId}
+                            className="candidate-card"
+                            style={{
+                              cursor: 'pointer',
+                              borderColor: isSelected ? 'var(--accent)' : undefined,
+                              background: isSelected ? 'var(--accent-soft)' : undefined,
+                            }}
+                            onClick={() => setSelectedCandidate(cand)}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                              <PosterArt
+                                gradient={cand.coverGradient}
+                                accent={cand.coverAccent}
+                                monogram={cand.coverMonogram}
+                                mediaType={cand.mediaType}
+                                size="mini"
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                                  {cand.title} {cand.year ? `(${cand.year})` : ''}
+                                </div>
+                                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                                  {cand.subtitle}
+                                </div>
+                              </div>
                             </div>
-                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                              {cand.subtitle}
-                            </div>
+                            <span className="badge badge-accent">
+                              {isSelected ? 'Selected' : `${Math.round(cand.confidence * 100)}%`}
+                            </span>
                           </div>
-                        </div>
-                        <span className="badge badge-accent">
-                          {isSelected ? 'Selected' : `${Math.round(cand.confidence * 100)}%`}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </>
+              )}
             </>
           ) : (
             <div className="form-grid">

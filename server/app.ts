@@ -1,15 +1,29 @@
 import Fastify from 'fastify';
-import type { Holding, List, Title } from '../src/domain/types';
+import type { Holding, List, MediaType, Title } from '../src/domain/types';
 import { createDatabase, DEFAULT_DATABASE_PATH } from './db';
+import {
+  createMetadataService,
+  type MetadataServiceOptions,
+} from './metadata';
+
+const VALID_MEDIA_TYPES = new Set<MediaType>([
+  'movie',
+  'tv',
+  'book',
+  'game',
+  'music',
+]);
 
 export interface BuildAppOptions {
   databasePath?: string;
   logger?: boolean;
+  metadata?: MetadataServiceOptions;
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
   const dbPath = options.databasePath ?? process.env.DATABASE_PATH ?? DEFAULT_DATABASE_PATH;
   const repo = createDatabase(dbPath);
+  const metadataService = createMetadataService(options.metadata);
   const app = Fastify({ logger: options.logger ?? false });
 
   app.addHook('onClose', async () => {
@@ -182,6 +196,25 @@ export function buildApp(options: BuildAppOptions = {}) {
   app.post('/api/reset', async () => {
     return repo.resetToSeed();
   });
+
+  // Metadata Sources
+  app.get('/api/metadata/providers', async () => {
+    return { providers: metadataService.getProviderStatuses() };
+  });
+
+  app.get<{ Querystring: { query?: string; mediaType?: string } }>(
+    '/api/metadata/search',
+    async (req, reply) => {
+      const rawType = req.query.mediaType;
+      if (!rawType || !VALID_MEDIA_TYPES.has(rawType as MediaType)) {
+        return reply.code(400).send({
+          error: 'Valid mediaType query parameter is required (movie, tv, book, game, music)',
+        });
+      }
+      const query = req.query.query ?? '';
+      return metadataService.search(query, rawType as MediaType);
+    },
+  );
 
   return app;
 }

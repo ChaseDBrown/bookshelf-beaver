@@ -15,5 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"]
   },
-  "include": ["server", "src/data/seed.ts", "src/domain/types.ts"]
+  "include": ["server", "src/data/seed.ts", "src/domain/types.ts", "src/domain/metadata.ts"]
 }
