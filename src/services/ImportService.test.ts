@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SEED_TITLES } from '../data/seed';
-import type { ImportSourceKind } from '../domain/types';
+import { getCombinedOwnedSeasons, type ImportDraftRow, type ImportSourceKind } from '../domain/types';
 import { IMPORT_SOURCE_PRESETS, ImportService } from './ImportService';
 
 describe('ImportService', () => {
@@ -183,7 +183,7 @@ describe('ImportService', () => {
   });
 
   describe('browser Calibre metadata.opf parsing', () => {
-    it('extracts title, creators, publisher, ISBN, and publication year from metadata.opf XML', () => {
+    it('extracts title, creators, publisher, ISBN, and publication year from metadata.opf XML via importCalibreFiles', async () => {
       const xml = `<?xml version="1.0" encoding="utf-8"?>
         <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
           <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
@@ -196,16 +196,19 @@ describe('ImportService', () => {
           </metadata>
         </package>`;
 
-      const parsed = ImportService.parseCalibreOpfXml(xml);
-      expect(parsed).toEqual({
+      const files = [new File([xml], 'metadata.opf', { type: 'application/xml' })];
+      const rows = await ImportService.importCalibreFiles(files, []);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
         mediaType: 'book',
         title: 'Piranesi & Friends',
         year: 2020,
-        creators: ['Susanna Clarke'],
-        publisher: 'Bloomsbury',
-        isbn: '9781635575637',
+        creatorHint: 'Susanna Clarke',
+        publisherHint: 'Bloomsbury',
+        isbnHint: '9781635575637',
         holdingKind: 'digital',
         platformOrFormat: 'Calibre EPUB',
+        resolution: 'create_new',
       });
     });
 
@@ -309,6 +312,145 @@ describe('ImportService', () => {
       await expect(
         ImportService.importMp3Files([new File(['hi'], 'notes.txt')], []),
       ).rejects.toThrow(/audio files/i);
+    });
+  });
+
+  describe('commitImport', () => {
+    it('creates new Titles, merges Holdings onto existing Titles, and counts skipped rows without mutating input', () => {
+      const initialCount = SEED_TITLES.length;
+      const bcsBefore = SEED_TITLES.find((t) => t.id === 'title-better-call-saul')!;
+      const bcsHoldingsBefore = bcsBefore.holdings.length;
+
+      const rows = ImportService.loadSamplePreset('movies_tv_csv', SEED_TITLES);
+      const parasiteRow = rows.find((r) => r.title === 'Parasite')!;
+      parasiteRow.resolution = 'skip';
+
+      const result = ImportService.commitImport(SEED_TITLES, rows);
+
+      expect(result.created).toBe(2);
+      expect(result.merged).toBe(1);
+      expect(result.skipped).toBe(1);
+      expect(result.titles).toHaveLength(initialCount + 2);
+
+      // Original input is untouched
+      expect(SEED_TITLES).toHaveLength(initialCount);
+      expect(bcsBefore.holdings).toHaveLength(bcsHoldingsBefore);
+      expect(getCombinedOwnedSeasons(bcsBefore)).toEqual([1, 2, 3, 4, 5]);
+
+      // TV Show owned-season merging rolls up the newly attached season
+      const bcsAfter = result.titles.find((t) => t.id === 'title-better-call-saul')!;
+      expect(bcsAfter.holdings).toHaveLength(bcsHoldingsBefore + 1);
+      expect(getCombinedOwnedSeasons(bcsAfter)).toEqual([1, 2, 3, 4, 5, 6]);
+
+      // Newly created Title is auto-matched via assembleTitle
+      const arrival = result.titles.find((t) => t.title === 'Arrival')!;
+      expect(arrival.match.status).toBe('matched');
+      expect(arrival.holdings).toHaveLength(1);
+      expect(arrival.holdings[0].platformOrFormat).toBe('4K Blu-ray');
+
+      // Skipped row is excluded
+      expect(result.titles.some((t) => t.title === 'Parasite')).toBe(false);
+    });
+
+    it('merges multiple Holdings targeting the same existing Title in one commit', () => {
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-1',
+          mediaType: 'tv',
+          title: 'Severance',
+          holdingKind: 'physical',
+          platformOrFormat: '4K Blu-ray',
+          ownedSeasons: [2, 3],
+          existingTitleId: 'title-severance',
+          existingTitleName: 'Severance',
+          resolution: 'attach_holding',
+        },
+        {
+          id: 'imp-2',
+          mediaType: 'tv',
+          title: 'Severance',
+          holdingKind: 'digital',
+          platformOrFormat: 'Prime Video',
+          ownedSeasons: [4],
+          existingTitleId: 'title-severance',
+          existingTitleName: 'Severance',
+          resolution: 'attach_holding',
+        },
+      ];
+
+      const result = ImportService.commitImport(SEED_TITLES, rows);
+      expect(result.created).toBe(0);
+      expect(result.merged).toBe(2);
+      expect(result.skipped).toBe(0);
+
+      const updated = result.titles.find((t) => t.id === 'title-severance')!;
+      expect(getCombinedOwnedSeasons(updated)).toEqual([1, 2, 3, 4]);
+    });
+
+    it('creates a new Title with metadata hints when unmatched or when attach_holding target is missing', () => {
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-book',
+          mediaType: 'book',
+          title: 'Unmatched Tome',
+          year: 2024,
+          holdingKind: 'digital',
+          platformOrFormat: 'Calibre EPUB',
+          creatorHint: 'Ada Lovelace',
+          publisherHint: 'Analytical Press',
+          isbnHint: '978-0000000001',
+          existingTitleId: 'non-existent-id',
+          resolution: 'attach_holding',
+        },
+        {
+          id: 'imp-album',
+          mediaType: 'music',
+          title: 'Local Demo Tape',
+          holdingKind: 'digital',
+          platformOrFormat: 'Local MP3',
+          creatorHint: 'Bedroom Band',
+          tracklistHint: [{ trackNumber: 1, title: 'Intro', duration: '1:23' }],
+          resolution: 'create_new',
+        },
+      ];
+
+      const result = ImportService.commitImport([], rows);
+      expect(result.created).toBe(2);
+      expect(result.merged).toBe(0);
+      expect(result.skipped).toBe(0);
+
+      const book = result.titles.find((t) => t.title === 'Unmatched Tome')!;
+      expect(book.match.status).toBe('unmatched');
+      expect(book.metadata).toMatchObject({
+        mediaType: 'book',
+        authors: ['Ada Lovelace'],
+        publisher: 'Analytical Press',
+        isbn: '978-0000000001',
+      });
+
+      const album = result.titles.find((t) => t.title === 'Local Demo Tape')!;
+      expect(album.match.status).toBe('unmatched');
+      expect(album.metadata).toMatchObject({
+        mediaType: 'music',
+        artist: 'Bedroom Band',
+        tracklist: [{ trackNumber: 1, title: 'Intro', duration: '1:23' }],
+      });
+    });
+
+    it('marks newly created Titles as needs_review when autoMatchCandidate confidence is below 0.85', () => {
+      const rows = ImportService.parseCsvText(
+        'movies_tv_csv',
+        'title,type,format\nArrival,movie,Blu-ray',
+        [],
+      );
+      rows[0].autoMatchCandidate = {
+        ...rows[0].autoMatchCandidate!,
+        confidence: 0.72,
+      };
+
+      const result = ImportService.commitImport([], rows);
+      expect(result.created).toBe(1);
+      expect(result.titles[0].match.status).toBe('needs_review');
     });
   });
 });
