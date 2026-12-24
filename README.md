@@ -13,7 +13,7 @@ All collection data lives locally in your browser's IndexedDB — no backend ser
   - **Open Library** (Books) and **MusicBrainz** (Music) are queried directly from the browser with no key required.
   - **TMDB** (Movies & TV) and **Comic Vine** (Comic Series) support optional live lookups when you add your own API key in **Settings**.
   - Unconfigured, offline, or unsupported lookups fall back to the built-in catalog when simulated/fallback matches are enabled.
-- **Import Wizard**: Bring in collections via CSV (`Movies`, `TV`, `Books`, `Comics`, `Video Games`) or in-browser folder scans for:
+- **Import Wizard**: Bring in collections via CSV (`Movies`, `TV`, `Books`, `Comics`, `Video Games`) — including comma- or semicolon-separated `Format`/`Platform` values to import multiple Holdings at once (for example, `"Blu-ray, DVD"` creates two Holdings while preserving slashes like `CBZ / CBR`) — or in-browser folder scans for:
   - **Calibre libraries** (`metadata.opf`)
   - **CBZ / CBR folders** (grouped into Comic Series)
   - **MP3 / audio folders** (reading tags and grouping tracks into Albums)
@@ -87,7 +87,10 @@ No server secrets are used. Build-time variables are documented in [`.env.exampl
 | `npm run build` | Typecheck and build the static production bundle to `dist/`. |
 | `npm run preview` | Preview the built static app locally via Vite. |
 | `npm test` | Run unit and service tests with Vitest. |
+| `npm run verify` | Run `lint`, `typecheck`, `test`, and `build` in sequence. |
 | `npm run test:e2e` | Build, serve on `127.0.0.1:4173` (`VITE_BASE_PATH=/`), and run Playwright end-to-end tests. |
+
+To enable the optional pre-push hook (`lint` + `typecheck`), run `git config core.hooksPath .githooks`.
 
 ## Notes & Limitations
 
