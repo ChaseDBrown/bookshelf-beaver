@@ -21,7 +21,9 @@ import {
   type DriveFolder,
   type GoogleDriveStatus,
   type RestoreResult,
+  type SafetySnapshotSummary,
 } from '../services/BackupService';
+import { DriveAuthExpiredError } from '../services/GoogleDriveService';
 
 interface Props {
   onClose: () => void;
@@ -55,6 +57,8 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
   const [restoring, setRestoring] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
+  const [safetySnapshot, setSafetySnapshot] = useState<SafetySnapshotSummary | null>(null);
+  const [safetyBusy, setSafetyBusy] = useState(false);
 
   // Google Drive state
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatus | null>(null);
@@ -76,17 +80,28 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
 
   const currentFolder = folderStack[folderStack.length - 1];
 
+  const handleDriveError = useCallback((err: unknown, fallback: string) => {
+    if (err instanceof DriveAuthExpiredError) {
+      setDriveStatus((prev) =>
+        prev ? { ...prev, connected: false, authExpired: true } : prev,
+      );
+      setDriveBackups([]);
+      setShowFolderBrowser(false);
+    }
+    setDriveError(err instanceof Error ? err.message : fallback);
+  }, []);
+
   const loadDriveBackups = useCallback(async () => {
     setLoadingBackups(true);
     try {
       const list = await BackupService.listDriveBackups();
       setDriveBackups(list);
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to list Google Drive Backups.');
+      handleDriveError(err, 'Failed to list Google Drive Backups.');
     } finally {
       setLoadingBackups(false);
     }
-  }, []);
+  }, [handleDriveError]);
 
   const refreshDriveStatus = useCallback(async () => {
     setDriveLoading(true);
@@ -106,22 +121,22 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     }
   }, [loadDriveBackups]);
 
+  const refreshSafetySnapshot = useCallback(async () => {
+    try {
+      const snap = await BackupService.getLatestSafetySnapshot();
+      setSafetySnapshot(snap);
+    } catch {
+      setSafetySnapshot(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSafetySnapshot();
+  }, [refreshSafetySnapshot]);
+
   useEffect(() => {
     void refreshDriveStatus();
   }, [refreshDriveStatus]);
-
-  useEffect(() => {
-    const allowedOrigins = new Set([window.location.origin, 'http://127.0.0.1:3001', 'http://localhost:3001']);
-    const handleMessage = (event: MessageEvent) => {
-      if (!allowedOrigins.has(event.origin)) return;
-      if (event.data && typeof event.data === 'object' && event.data.type === 'gdrive-connected') {
-        void refreshDriveStatus();
-        onNotify('Connected to Google Drive');
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [refreshDriveStatus, onNotify]);
 
   const loadFolders = useCallback(async (parentId: string) => {
     setLoadingFolders(true);
@@ -130,11 +145,11 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
       const items = await BackupService.listDriveFolders(parentId);
       setFolders(items);
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to load folders.');
+      handleDriveError(err, 'Failed to load folders.');
     } finally {
       setLoadingFolders(false);
     }
-  }, []);
+  }, [handleDriveError]);
 
   const handleOpenFolderBrowser = () => {
     setShowFolderBrowser(true);
@@ -208,6 +223,41 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     }
   };
 
+  const handleDownloadSafetySnapshot = async () => {
+    setSafetyBusy(true);
+    setLocalError(null);
+    try {
+      const { blob, filename } = await BackupService.downloadSafetySnapshot();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onNotify(`Downloaded Safety Snapshot "${filename}"`);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Failed to download Safety Snapshot.');
+    } finally {
+      setSafetyBusy(false);
+    }
+  };
+
+  const handleRestoreSafetySnapshot = async () => {
+    setSafetyBusy(true);
+    setLocalError(null);
+    try {
+      const result = await BackupService.restoreSafetySnapshot();
+      onRestored(result);
+      onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Failed to restore Safety Snapshot.');
+    } finally {
+      setSafetyBusy(false);
+    }
+  };
+
   const handleLocalFileChosen = async (file: File | null) => {
     if (!file) return;
     setLocalError(null);
@@ -266,13 +316,14 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     setDriveBusy(true);
     setDriveError(null);
     try {
-      const url = await BackupService.getDriveAuthUrl();
-      const popup = window.open(url, 'bookshelf-beaver-gdrive-oauth', 'width=540,height=680');
-      if (!popup) {
-        setDriveError('Popup was blocked by the browser. Allow popups to connect Google Drive.');
+      const status = await BackupService.connectDrive();
+      setDriveStatus(status);
+      if (status.folder) {
+        await loadDriveBackups();
       }
+      onNotify('Connected to Google Drive');
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to start Google Drive connection.');
+      handleDriveError(err, 'Failed to connect Google Drive.');
     } finally {
       setDriveBusy(false);
     }
@@ -430,35 +481,71 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
               <span>Local Backup</span>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-              Download a standalone <code>.sqlite</code> snapshot or restore from a local{' '}
-              <code>.sqlite</code> / <code>.db</code> file (up to 50 MB).
+              Download a versioned <code>.json</code> Backup (excluding browser Settings and API
+              keys) or restore from a local Backup file (up to 50 MB).
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
                 className="btn btn-primary btn-sm"
                 onClick={handleDownloadLocal}
-                disabled={downloading || restoring}
+                disabled={downloading || restoring || safetyBusy}
               >
                 {downloading ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                Download Backup (.sqlite)
+                Download Backup (.json)
               </button>
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".sqlite,.db"
+                accept=".json,application/json,.sqlite,.db"
                 style={{ display: 'none' }}
                 onChange={(e) => void handleLocalFileChosen(e.target.files?.[0] ?? null)}
               />
               <button
                 className="btn btn-sm"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={inspectingLocal || restoring}
+                disabled={inspectingLocal || restoring || safetyBusy}
               >
                 {inspectingLocal ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
                 Restore from Local File
               </button>
             </div>
+            {safetySnapshot && (
+              <div
+                style={{
+                  borderTop: '1px solid var(--border)',
+                  paddingTop: 10,
+                  display: 'grid',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Latest Safety Snapshot</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  Captured {formatTimestamp(safetySnapshot.createdAt)} ·{' '}
+                  {safetySnapshot.counts.titles} Titles, {safetySnapshot.counts.holdings} Holdings,{' '}
+                  {safetySnapshot.counts.lists} Lists, {safetySnapshot.counts.shelves} Shelves (
+                  {formatBytes(safetySnapshot.sizeBytes)})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    className="btn btn-sm"
+                    onClick={handleDownloadSafetySnapshot}
+                    disabled={safetyBusy || restoring}
+                  >
+                    <Download size={14} />
+                    Download Safety Snapshot
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={handleRestoreSafetySnapshot}
+                    disabled={safetyBusy || restoring}
+                  >
+                    {safetyBusy ? <Loader2 size={14} className="spin" /> : <RotateCcw size={14} />}
+                    Restore Safety Snapshot
+                  </button>
+                </div>
+              </div>
+            )}
             {localError && (
               <div style={{ color: '#c44536', fontSize: 12.5 }} role="alert">
                 {localError}
@@ -489,13 +576,12 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
             ) : !driveStatus?.configured ? (
               <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'grid', gap: 6 }}>
                 <p style={{ margin: 0 }}>
-                  Google Drive Backup is not configured on this server. To enable it, set these
-                  environment variables and restart:
+                  Google Drive Backup is not configured. Set the build-time public Client ID env
+                  var or add an override in Settings (uses client-side OAuth with the{' '}
+                  <code>drive.file</code> scope):
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  <code>GOOGLE_CLIENT_ID</code>
-                  <code>GOOGLE_CLIENT_SECRET</code>
-                  <code>GOOGLE_REDIRECT_URI</code>
+                  <code>VITE_GOOGLE_CLIENT_ID</code>
                 </div>
                 <p style={{ margin: 0, fontSize: 12 }}>
                   Local Backup &amp; Restore works without any Google configuration.
@@ -504,8 +590,9 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
             ) : !driveStatus.connected ? (
               <div style={{ display: 'grid', gap: 10 }}>
                 <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-                  Connect your Google Drive account to save and restore Backups directly from a folder
-                  of your choice.
+                  {driveStatus.authExpired
+                    ? 'Your Google Drive session expired. Reconnect to continue accessing your Backup folder.'
+                    : 'Connect your Google Drive account to save and restore Backups in an app-managed folder (drive.file scope).'}
                 </p>
                 <div>
                   <button
@@ -514,7 +601,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
                     disabled={driveBusy}
                   >
                     <Cloud size={14} />
-                    Connect Google Drive
+                    {driveStatus.authExpired ? 'Reconnect Google Drive' : 'Connect Google Drive'}
                   </button>
                 </div>
               </div>

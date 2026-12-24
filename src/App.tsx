@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Tv,
   Upload,
   X,
@@ -34,6 +35,7 @@ import {
 import { DashboardView } from './components/DashboardView';
 import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImportWizardModal } from './components/ImportWizardModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TitleDetailModal } from './components/TitleDetailModal';
 import { getTitlePrimaryCreator } from './components/MediaHelpers';
 
@@ -65,6 +67,7 @@ export function App() {
   const [lists, setLists] = useState<List[]>([]);
   const [shelves, setShelves] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [theme, setTheme] = useState<ThemeId>(() => {
     const saved = window.localStorage.getItem('bookshelf-beaver:theme') as ThemeId | null;
@@ -82,6 +85,7 @@ export function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [addingList, setAddingList] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
@@ -89,12 +93,27 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    CollectionService.loadAll().then((state) => {
-      setTitles(state.titles);
-      setLists(state.lists);
-      setShelves(state.shelves);
-      setLoaded(true);
-    });
+    let active = true;
+    CollectionService.loadAll()
+      .then((state) => {
+        if (!active) return;
+        setTitles(state.titles);
+        setLists(state.lists);
+        setShelves(state.shelves);
+        setLoadError(null);
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load your collection from browser storage.',
+        );
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -111,17 +130,23 @@ export function App() {
 
   const persistTitles = (next: Title[]) => {
     setTitles(next);
-    void CollectionService.saveTitles(next);
+    void CollectionService.saveTitles(next).catch((err) => {
+      notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Titles.');
+    });
   };
 
   const persistLists = (next: List[]) => {
     setLists(next);
-    void CollectionService.saveLists(next);
+    void CollectionService.saveLists(next).catch((err) => {
+      notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Lists.');
+    });
   };
 
   const persistShelves = (next: string[]) => {
     setShelves(next);
-    void CollectionService.saveShelves(next);
+    void CollectionService.saveShelves(next).catch((err) => {
+      notify(err instanceof Error ? `Save failed: ${err.message}` : 'Failed to save Shelves.');
+    });
   };
 
   const handleUpdateTitle = (updated: Title) => {
@@ -163,11 +188,15 @@ export function App() {
   };
 
   const handleResetDemo = async () => {
-    const state = await CollectionService.resetToSeed();
-    setTitles(state.titles);
-    setLists(state.lists);
-    setShelves(state.shelves);
-    notify('Reset sample collection');
+    try {
+      const state = await CollectionService.resetToSeed();
+      setTitles(state.titles);
+      setLists(state.lists);
+      setShelves(state.shelves);
+      notify('Reset sample collection');
+    } catch (err) {
+      notify(err instanceof Error ? `Reset failed: ${err.message}` : 'Failed to reset collection.');
+    }
   };
 
   const scopedTitles = useMemo(() => {
@@ -271,6 +300,24 @@ export function App() {
         : nav.kind === 'shelf'
           ? `Physical Holdings located on "${nav.shelfName}".`
           : 'Every Movie, TV Show, Book, Video Game, and Album in your collection.';
+
+  if (loadError) {
+    return (
+      <main className="content" style={{ maxWidth: 560, margin: '80px auto' }}>
+        <div className="panel" role="alert" style={{ padding: 24 }}>
+          <h1 style={{ marginTop: 0 }}>Could not load collection</h1>
+          <p style={{ color: 'var(--text-muted)' }}>
+            Bookshelf Beaver stores your collection locally in IndexedDB, and loading failed:
+          </p>
+          <p>{loadError}</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>
+            <RefreshCw size={14} />
+            Reload
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (!loaded) {
     return null;
@@ -460,6 +507,12 @@ export function App() {
               <span className="nav-item-label">Backup &amp; Restore</span>
             </span>
           </button>
+          <button className="nav-item" onClick={() => setShowSettingsModal(true)}>
+            <span className="nav-item-left">
+              <Settings size={15} />
+              <span className="nav-item-label">Settings</span>
+            </span>
+          </button>
           <button className="nav-item" onClick={handleResetDemo}>
             <span className="nav-item-left">
               <RefreshCw size={15} />
@@ -615,6 +668,13 @@ export function App() {
               : '';
             notify(`Restored ${result.counts.titles} Titles${safetyNote}`);
           }}
+          onNotify={notify}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          onClose={() => setShowSettingsModal(false)}
           onNotify={notify}
         />
       )}

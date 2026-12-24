@@ -6,7 +6,7 @@ import type {
   Title,
   Track,
 } from '../domain/types';
-import { generateId } from './CollectionService';
+import { generateId } from './id';
 import { MetadataSourceService } from './MetadataSourceService';
 
 export interface ImportCandidatePayload {
@@ -22,6 +22,17 @@ export interface ImportCandidatePayload {
   notes?: string;
   trackCount?: number;
   tracks?: Track[];
+}
+
+export interface ParsedAudioTrack {
+  fileName: string;
+  album?: string;
+  albumArtist?: string;
+  artist?: string;
+  title?: string;
+  trackNumber?: number;
+  year?: number;
+  durationSeconds?: number;
 }
 
 export interface ImportSourcePreset {
@@ -54,7 +65,7 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     kind: 'calibre_library',
     label: 'Calibre Library',
     mediaTypeHint: 'Books',
-    description: 'Scan a local Calibre folder (metadata.db) read-only for ebooks, authors, publishers, and ISBNs.',
+    description: 'Select a Calibre library folder in the browser to parse metadata.opf files for ebooks, authors, publishers, and ISBNs.',
     acceptsCsv: false,
   },
   {
@@ -69,7 +80,7 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     kind: 'mp3_folder',
     label: 'MP3 Folder Scan',
     mediaTypeHint: 'Music Albums',
-    description: 'Read ID3 tags from a local folder of MP3 files and group tracks into Albums.',
+    description: 'Select a music folder in the browser to read audio metadata tags and group tracks into Albums.',
     acceptsCsv: false,
   },
 ];
@@ -171,44 +182,221 @@ function candidatesToDraftRows(
   return attachDuplicateDetection(rows, existingTitles);
 }
 
-async function fetchImportCandidates(
-  endpoint: string,
-  targetPath: string,
-  existingTitles: Title[],
-): Promise<ImportDraftRow[]> {
-  const trimmed = targetPath.trim();
-  if (!trimmed) {
-    throw new Error('Please enter a local folder or file path.');
+const AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.flac', '.ogg', '.wav'];
+
+function decodeXmlEntities(raw: string): string {
+  return raw
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, num: string) => String.fromCharCode(Number(num)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&amp;/g, '&')
+    .trim();
+}
+
+function parseOpfYear(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const match = raw.match(/\b(\d{4})\b/);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  // Calibre uses 0101-01-01 as its "no publication date" sentinel.
+  if (!Number.isFinite(year) || year < 1000) return undefined;
+  return year;
+}
+
+function formatDuration(seconds: number | undefined): string | undefined {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    return undefined;
+  }
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function stripExtension(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, '');
+}
+
+function parseCalibreOpfXml(xmlText: string): ImportCandidatePayload | null {
+  const titleMatch = xmlText.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i);
+  const title = titleMatch ? decodeXmlEntities(titleMatch[1]) : '';
+  if (!title) return null;
+
+  const creators: string[] = [];
+  const creatorRe = /<dc:creator\b[^>]*>([\s\S]*?)<\/dc:creator>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = creatorRe.exec(xmlText)) !== null) {
+    const value = decodeXmlEntities(match[1]);
+    if (value) creators.push(value);
   }
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: trimmed }),
-  });
+  const publisherMatch = xmlText.match(/<dc:publisher\b[^>]*>([\s\S]*?)<\/dc:publisher>/i);
+  const publisher = publisherMatch ? decodeXmlEntities(publisherMatch[1]) || undefined : undefined;
 
-  const payload = (await res.json().catch(() => ({}))) as {
-    candidates?: ImportCandidatePayload[];
-    error?: string;
+  let isbn: string | undefined;
+  const idRe = /<dc:identifier\b([^>]*)>([\s\S]*?)<\/dc:identifier>/gi;
+  while ((match = idRe.exec(xmlText)) !== null) {
+    const attrs = match[1];
+    if (/scheme\s*=\s*["']isbn["']/i.test(attrs)) {
+      const value = decodeXmlEntities(match[2]);
+      if (value) {
+        isbn = value;
+        break;
+      }
+    }
+  }
+
+  const dateMatch = xmlText.match(/<dc:date\b[^>]*>([\s\S]*?)<\/dc:date>/i);
+  const year = dateMatch ? parseOpfYear(decodeXmlEntities(dateMatch[1])) : undefined;
+
+  return {
+    mediaType: 'book',
+    title,
+    year,
+    creators: creators.length > 0 ? creators : undefined,
+    publisher,
+    isbn,
+    holdingKind: 'digital',
+    platformOrFormat: 'Calibre EPUB',
   };
+}
 
-  if (!res.ok) {
-    throw new Error(payload.error ?? `Import request failed (HTTP ${res.status}).`);
+function groupTracksToAlbumCandidates(tracks: ParsedAudioTrack[]): ImportCandidatePayload[] {
+  const groups = new Map<
+    string,
+    {
+      title: string;
+      artist: string;
+      year?: number;
+      tracks: Array<{ trackNumber?: number; title: string; duration?: string }>;
+    }
+  >();
+
+  for (const track of tracks) {
+    const albumTitle = track.album?.trim() || 'Unknown Album';
+    const artist = track.albumArtist?.trim() || track.artist?.trim() || 'Unknown Artist';
+    const key = `${normalizeTitleKey(albumTitle)}::${normalizeTitleKey(artist)}`;
+
+    let group = groups.get(key);
+    if (!group) {
+      group = { title: albumTitle, artist, year: track.year, tracks: [] };
+      groups.set(key, group);
+    } else if (!group.year && track.year) {
+      group.year = track.year;
+    }
+
+    group.tracks.push({
+      trackNumber: track.trackNumber,
+      title: track.title?.trim() || stripExtension(track.fileName),
+      duration: formatDuration(track.durationSeconds),
+    });
   }
 
-  const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
-  return candidatesToDraftRows(candidates, existingTitles);
+  return Array.from(groups.values())
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((group) => {
+      const sortedTracks: Track[] = group.tracks
+        .sort((a, b) => (a.trackNumber ?? 9999) - (b.trackNumber ?? 9999))
+        .map((t, index) => ({
+          trackNumber: t.trackNumber ?? index + 1,
+          title: t.title,
+          duration: t.duration ?? '',
+        }));
+
+      return {
+        mediaType: 'music' as const,
+        title: group.title,
+        year: group.year,
+        creators: [group.artist],
+        holdingKind: 'digital' as const,
+        platformOrFormat: 'Local MP3',
+        trackCount: sortedTracks.length,
+        tracks: sortedTracks,
+      };
+    });
+}
+
+async function parseBrowserAudioFile(file: File): Promise<ParsedAudioTrack | null> {
+  try {
+    const { parseBlob } = await import('music-metadata');
+    const parsed = await parseBlob(file);
+    return {
+      fileName: file.name,
+      album: parsed.common.album,
+      albumArtist: parsed.common.albumArtist,
+      artist: parsed.common.artist,
+      title: parsed.common.title,
+      trackNumber: parsed.common.trackNumber ?? undefined,
+      year: parsed.common.year,
+      durationSeconds: parsed.format.duration,
+    };
+  } catch {
+    return {
+      fileName: file.name,
+      title: stripExtension(file.name),
+    };
+  }
 }
 
 export const ImportService = {
   candidatesToDraftRows,
+  parseCalibreOpfXml,
+  groupTracksToAlbumCandidates,
 
-  async importFromCalibrePath(path: string, existingTitles: Title[]): Promise<ImportDraftRow[]> {
-    return fetchImportCandidates('/api/import/calibre', path, existingTitles);
+  async importCalibreFiles(files: File[], existingTitles: Title[]): Promise<ImportDraftRow[]> {
+    const opfFiles = files.filter((file) => {
+      const name = file.name.toLowerCase();
+      return name === 'metadata.opf' || name.endsWith('/metadata.opf');
+    });
+
+    if (opfFiles.length === 0) {
+      throw new Error(
+        'No metadata.opf files found in the selected folder. Choose a Calibre library folder.',
+      );
+    }
+
+    const candidates: ImportCandidatePayload[] = [];
+    for (const file of opfFiles) {
+      const xml = await file.text();
+      const parsed = parseCalibreOpfXml(xml);
+      if (parsed) candidates.push(parsed);
+    }
+
+    if (candidates.length === 0) {
+      throw new Error('Found metadata.opf files, but none contained valid book metadata.');
+    }
+
+    candidates.sort((a, b) => a.title.localeCompare(b.title));
+    return candidatesToDraftRows(candidates, existingTitles);
   },
 
-  async importFromMp3Folder(path: string, existingTitles: Title[]): Promise<ImportDraftRow[]> {
-    return fetchImportCandidates('/api/import/mp3', path, existingTitles);
+  async importMp3Files(
+    files: File[],
+    existingTitles: Title[],
+    parseAudio: (file: File) => Promise<ParsedAudioTrack | null> = parseBrowserAudioFile,
+  ): Promise<ImportDraftRow[]> {
+    const audioFiles = files.filter((file) => {
+      const lower = file.name.toLowerCase();
+      return AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext));
+    });
+
+    if (audioFiles.length === 0) {
+      throw new Error(
+        'No supported audio files (.mp3, .m4a, .flac, .ogg, .wav) found in the selected folder.',
+      );
+    }
+
+    const parsedTracks: ParsedAudioTrack[] = [];
+    for (const file of audioFiles) {
+      const track = await parseAudio(file);
+      if (track) parsedTracks.push(track);
+    }
+
+    const candidates = groupTracksToAlbumCandidates(parsedTracks);
+    return candidatesToDraftRows(candidates, existingTitles);
   },
 
   parseCsvText(

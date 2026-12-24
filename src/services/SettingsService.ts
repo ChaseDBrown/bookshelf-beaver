@@ -1,0 +1,109 @@
+export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
+
+export interface AppSettings {
+  tmdbApiKey: string;
+  googleClientId: string;
+}
+
+const EMPTY_SETTINGS: AppSettings = {
+  tmdbApiKey: '',
+  googleClientId: '',
+};
+
+function getStorage(): Storage | undefined {
+  return typeof globalThis.localStorage === 'undefined' ? undefined : globalThis.localStorage;
+}
+
+function getBuildTimeGoogleClientId(): string | undefined {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  return env?.VITE_GOOGLE_CLIENT_ID;
+}
+
+function normalize(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function readSettings(): AppSettings {
+  const storage = getStorage();
+  if (!storage) return { ...EMPTY_SETTINGS };
+
+  const raw = storage.getItem(SETTINGS_STORAGE_KEY);
+  if (!raw) return { ...EMPTY_SETTINGS };
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      tmdbApiKey: normalize(parsed.tmdbApiKey),
+      googleClientId: normalize(parsed.googleClientId),
+    };
+  } catch {
+    return { ...EMPTY_SETTINGS };
+  }
+}
+
+function writeSettings(next: AppSettings): AppSettings {
+  const normalized: AppSettings = {
+    tmdbApiKey: normalize(next.tmdbApiKey),
+    googleClientId: normalize(next.googleClientId),
+  };
+  const storage = getStorage();
+  if (storage) {
+    if (!normalized.tmdbApiKey && !normalized.googleClientId) {
+      storage.removeItem(SETTINGS_STORAGE_KEY);
+    } else {
+      storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    }
+  }
+  return normalized;
+}
+
+export function getEffectiveGoogleClientId(
+  buildTimeClientId: string | undefined = getBuildTimeGoogleClientId(),
+): string | undefined {
+  const override = readSettings().googleClientId;
+  if (override) return override;
+  const fallback = normalize(buildTimeClientId);
+  return fallback || undefined;
+}
+
+/**
+ * Browser-local settings for optional API keys and OAuth overrides.
+ * Values remain exclusively in this browser's localStorage and are never included in Backups.
+ */
+export const SettingsService = {
+  getSettings(): AppSettings {
+    return readSettings();
+  },
+
+  saveSettings(next: AppSettings): AppSettings {
+    return writeSettings(next);
+  },
+
+  clearSettings(): void {
+    const storage = getStorage();
+    storage?.removeItem(SETTINGS_STORAGE_KEY);
+  },
+
+  getTmdbApiKey(): string | undefined {
+    return readSettings().tmdbApiKey || undefined;
+  },
+
+  clearTmdbApiKey(): void {
+    const current = readSettings();
+    writeSettings({ ...current, tmdbApiKey: '' });
+  },
+
+  getGoogleClientId(buildTimeClientId?: string): string | undefined {
+    return getEffectiveGoogleClientId(buildTimeClientId);
+  },
+
+  clearGoogleClientId(): void {
+    const current = readSettings();
+    writeSettings({ ...current, googleClientId: '' });
+  },
+
+  getBuildTimeGoogleClientId(): string | undefined {
+    const fallback = normalize(getBuildTimeGoogleClientId());
+    return fallback || undefined;
+  },
+};

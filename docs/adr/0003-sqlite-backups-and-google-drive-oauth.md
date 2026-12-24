@@ -1,5 +1,7 @@
 # Use lossless SQLite snapshots and server-side Google Drive OAuth
 
+> **Superseded by [ADR-0004](0004-zero-backend-static-architecture.md).** Retained for historical context.
+
 Bookshelf Beaver needs a reliable way to back up and restore the entire collection (all Titles, Holdings, Lists, and Shelves) both locally and via Google Drive.
 
 ## Decisions

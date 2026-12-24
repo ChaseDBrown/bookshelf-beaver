@@ -19,17 +19,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npx tsx server/index.ts',
-      env: {
-        DATABASE_PATH: ':memory:',
-        METADATA_MODE: 'fallback',
-      },
-      url: 'http://127.0.0.1:3001/api/health',
-      reuseExistingServer: false,
-      timeout: 30_000,
-    },
-    {
       command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
+      env: {
+        VITE_BASE_PATH: '/',
+      },
       url: 'http://127.0.0.1:4173',
       reuseExistingServer: false,
       timeout: 60_000,

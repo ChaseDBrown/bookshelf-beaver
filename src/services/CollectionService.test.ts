@@ -1,107 +1,104 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_LISTS, SEED_TITLES } from '../data/seed';
 import type { List, Title } from '../domain/types';
-import { CollectionService, DEFAULT_SHELVES, generateId } from './CollectionService';
+import {
+  CollectionService,
+  DEFAULT_SHELVES,
+  generateId,
+} from './CollectionService';
+import {
+  COLLECTION_DB_NAME,
+  COLLECTION_DB_VERSION,
+  SAFETY_SNAPSHOTS_STORE,
+  openCollectionDb,
+} from './idb';
+import { createMemoryIndexedDB } from './testIndexedDb';
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-function mockFetch(responseBody: unknown, status = 200) {
-  const fn = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => responseBody,
+describe('CollectionService (IndexedDB)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', createMemoryIndexedDB());
   });
-  vi.stubGlobal('fetch', fn);
-  return fn;
-}
 
-describe('CollectionService', () => {
-  describe('HTTP backend calls', () => {
-    it('loads the full collection from GET /api/collection', async () => {
-      const payload = {
-        titles: SEED_TITLES.slice(0, 2),
-        lists: SEED_LISTS.slice(0, 1),
-        shelves: DEFAULT_SHELVES.slice(0, 2),
-      };
-      const fetchMock = mockFetch(payload);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-      const state = await CollectionService.loadAll();
+  it('seeds an empty IndexedDB on first load preserving legacy seed List IDs', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/collection',
-        expect.objectContaining({ headers: {} }),
-      );
-      expect(state).toEqual(payload);
+    const state = await CollectionService.loadAll();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(state.titles).toEqual(SEED_TITLES);
+    expect(state.lists).toEqual(SEED_LISTS);
+    expect(state.shelves).toEqual(DEFAULT_SHELVES);
+    expect(state.lists.map((l) => l.id)).toContain('shelf-favorites');
+  });
+
+  it('creates a dedicated safetySnapshots object store during database open', async () => {
+    const db = await openCollectionDb(COLLECTION_DB_NAME, COLLECTION_DB_VERSION);
+    expect(db.objectStoreNames.contains(SAFETY_SNAPSHOTS_STORE)).toBe(true);
+    db.close();
+  });
+
+  it('persists titles, lists, and shelves across reloads in order', async () => {
+    await CollectionService.loadAll();
+
+    const customTitles: Title[] = [
+      structuredClone(SEED_TITLES[1]),
+      structuredClone(SEED_TITLES[0]),
+    ];
+    const customLists: List[] = [
+      { id: 'list-b', name: 'Second', color: '#222222' },
+      { id: 'list-a', name: 'First', color: '#111111' },
+    ];
+    const customShelves = ['Top Shelf', 'Bottom Bin'];
+
+    await CollectionService.saveTitles(customTitles);
+    await CollectionService.saveLists(customLists);
+    await CollectionService.saveShelves(customShelves);
+
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reloaded.titles).toEqual(customTitles);
+    expect(reloaded.lists).toEqual(customLists);
+    expect(reloaded.shelves).toEqual(customShelves);
+  });
+
+  it('does not re-seed when all titles and lists are intentionally cleared', async () => {
+    await CollectionService.loadAll();
+    await CollectionService.saveTitles([]);
+    await CollectionService.saveLists([]);
+    await CollectionService.saveShelves([]);
+
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reloaded.titles).toEqual([]);
+    expect(reloaded.lists).toEqual([]);
+    expect(reloaded.shelves).toEqual([]);
+  });
+
+  it('resets the collection back to seed data in IndexedDB', async () => {
+    await CollectionService.saveTitles([structuredClone(SEED_TITLES[0])]);
+    await CollectionService.saveLists([]);
+    await CollectionService.saveShelves(['Only Shelf']);
+
+    const reset = await CollectionService.resetToSeed();
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reset).toEqual({
+      titles: SEED_TITLES,
+      lists: SEED_LISTS,
+      shelves: DEFAULT_SHELVES,
     });
+    expect(reloaded).toEqual(reset);
+  });
 
-    it('saves titles via PUT /api/titles', async () => {
-      const customTitles: Title[] = [structuredClone(SEED_TITLES[0])];
-      const fetchMock = mockFetch(customTitles);
+  it('rejects cleanly when IndexedDB is unavailable', async () => {
+    vi.stubGlobal('indexedDB', undefined);
 
-      const saved = await CollectionService.saveTitles(customTitles);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/titles', {
-        method: 'PUT',
-        body: JSON.stringify(customTitles),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customTitles);
-    });
-
-    it('saves lists via PUT /api/lists', async () => {
-      const customLists: List[] = [{ id: 'list-1', name: 'Favorites', color: '#111111' }];
-      const fetchMock = mockFetch(customLists);
-
-      const saved = await CollectionService.saveLists(customLists);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/lists', {
-        method: 'PUT',
-        body: JSON.stringify(customLists),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customLists);
-    });
-
-    it('saves shelves via PUT /api/shelves', async () => {
-      const customShelves = ['Top Shelf', 'Bottom Bin'];
-      const fetchMock = mockFetch(customShelves);
-
-      const saved = await CollectionService.saveShelves(customShelves);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/shelves', {
-        method: 'PUT',
-        body: JSON.stringify(customShelves),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customShelves);
-    });
-
-    it('resets collection via POST /api/reset', async () => {
-      const seedPayload = {
-        titles: SEED_TITLES,
-        lists: SEED_LISTS,
-        shelves: DEFAULT_SHELVES,
-      };
-      const fetchMock = mockFetch(seedPayload);
-
-      const reset = await CollectionService.resetToSeed();
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/reset', {
-        method: 'POST',
-        headers: {},
-      });
-      expect(reset).toEqual(seedPayload);
-    });
-
-    it('throws a clear error when the API responds with non-OK status', async () => {
-      mockFetch({ error: 'Boom' }, 500);
-
-      await expect(CollectionService.loadAll()).rejects.toThrow(
-        'API request failed (500) for GET /api/collection',
-      );
-    });
+    await expect(CollectionService.loadAll()).rejects.toThrow(/IndexedDB/i);
   });
 
   describe('factories and ids', () => {

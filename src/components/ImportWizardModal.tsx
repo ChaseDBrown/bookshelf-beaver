@@ -43,10 +43,10 @@ export function ImportWizardModal({
   const [sourceKind, setSourceKind] = useState<ImportSourceKind>('movies_tv_csv');
   const [rows, setRows] = useState<ImportDraftRow[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [importPath, setImportPath] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === sourceKind)!;
 
@@ -59,31 +59,27 @@ export function ImportWizardModal({
     setStep(2);
   };
 
-  const handleScanLocalSource = async () => {
-    const trimmed = importPath.trim();
-    if (!trimmed) {
-      setScanError(
-        sourceKind === 'calibre_library'
-          ? 'Enter a Calibre library folder or metadata.db path.'
-          : 'Enter a local folder path containing MP3 files.',
-      );
-      return;
-    }
+  const handleFolderSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    const firstPath = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
+    const folderLabel = firstPath?.split('/')[0] || 'selected folder';
 
     setScanning(true);
     setScanError(null);
     try {
       const parsed =
         sourceKind === 'calibre_library'
-          ? await ImportService.importFromCalibrePath(trimmed, existingTitles)
-          : await ImportService.importFromMp3Folder(trimmed, existingTitles);
+          ? await ImportService.importCalibreFiles(files, existingTitles)
+          : await ImportService.importMp3Files(files, existingTitles);
       setRows(parsed);
-      setFileName(trimmed);
+      setFileName(folderLabel);
       setStep(2);
     } catch (err) {
-      setScanError(err instanceof Error ? err.message : 'Scan failed. Please check the path.');
+      setScanError(err instanceof Error ? err.message : 'Folder scan failed.');
     } finally {
       setScanning(false);
+      if (folderInputRef.current) folderInputRef.current.value = '';
     }
   };
 
@@ -323,61 +319,47 @@ export function ImportWizardModal({
                   <>
                     <div style={{ fontWeight: 650 }}>
                       {selectedPreset.kind === 'calibre_library'
-                        ? 'Scan a local Calibre library (metadata.db)'
-                        : 'Scan a local MP3 folder (ID3 tags grouped into Albums)'}
+                        ? 'Choose a Calibre library folder (metadata.opf)'
+                        : 'Choose a music folder (audio tags grouped into Albums)'}
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)', maxWidth: 520 }}>
                       {selectedPreset.kind === 'calibre_library'
-                        ? 'Enter the path to your Calibre library folder or directly to metadata.db (opened read-only).'
-                        : 'Enter the path to a folder of MP3 files. Subfolders are scanned recursively and grouped by album.'}
+                        ? 'Select your Calibre library folder. Files are read locally in your browser to parse metadata.opf XML files — nothing is uploaded.'
+                        : 'Select a folder containing audio files (.mp3, .m4a, .flac, .ogg, .wav). Tags are read locally in your browser and grouped into Albums.'}
                     </div>
                     <div
                       style={{
                         display: 'flex',
                         gap: 8,
                         marginTop: 8,
-                        width: '100%',
-                        maxWidth: 540,
-                        flexWrap: 'wrap',
                         justifyContent: 'center',
+                        flexWrap: 'wrap',
                       }}
                     >
                       <input
-                        className="input"
-                        style={{ flex: '1 1 280px', minWidth: 220 }}
+                        ref={folderInputRef}
+                        type="file"
+                        multiple
+                        {...({ webkitdirectory: '' } as Record<string, string>)}
+                        style={{ display: 'none' }}
                         aria-label={
                           selectedPreset.kind === 'calibre_library'
-                            ? 'Calibre library path'
-                            : 'MP3 folder path'
+                            ? 'Choose Calibre library folder'
+                            : 'Choose music folder'
                         }
-                        placeholder={
-                          selectedPreset.kind === 'calibre_library'
-                            ? '/path/to/Calibre Library or metadata.db'
-                            : '/path/to/Music/Albums'
-                        }
-                        value={importPath}
-                        onChange={(e) => {
-                          setImportPath(e.target.value);
-                          if (scanError) setScanError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void handleScanLocalSource();
-                          }
-                        }}
+                        onChange={(e) => void handleFolderSelected(e.target.files)}
                       />
                       <button
                         className="btn btn-primary"
                         disabled={scanning}
-                        onClick={() => void handleScanLocalSource()}
+                        onClick={() => folderInputRef.current?.click()}
                       >
                         <FolderOpen size={14} />
                         {scanning
                           ? 'Scanning...'
                           : selectedPreset.kind === 'calibre_library'
-                            ? 'Scan Library'
-                            : 'Scan Folder'}
+                            ? 'Choose Calibre Folder'
+                            : 'Choose Music Folder'}
                       </button>
                     </div>
                     {scanError && (

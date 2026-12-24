@@ -21,44 +21,27 @@ function listSourceFiles(dir) {
   return results;
 }
 
-function collectExportedTypes(files) {
-  const map = new Map();
-  const re = /^export\s+(?:interface|type)\s+([A-Z][A-Za-z0-9_]*)\b(?!\s*=?\s*\{[^}]*\})/gm;
-  for (const file of files) {
-    const content = readFileSync(path.join(ROOT, file), 'utf8');
-    let match;
-    while ((match = re.exec(content)) !== null) {
-      const name = match[1];
-      const existing = map.get(name) ?? [];
-      existing.push(file);
-      map.set(name, existing);
-    }
-  }
-  return map;
-}
-
 const errors = [];
+const srcFiles = listSourceFiles('src');
 
-// 1. Prevent duplicate exported DTO types between server/ and src/services/
-const serverTypes = collectExportedTypes(listSourceFiles('server'));
-const serviceTypes = collectExportedTypes(listSourceFiles('src/services'));
-
-for (const [name, serverFiles] of serverTypes.entries()) {
-  const clientFiles = serviceTypes.get(name);
-  if (clientFiles) {
-    errors.push(
-      `Duplicate exported type "${name}" in ${serverFiles.join(', ')} and ${clientFiles.join(', ')}. Move shared DTOs to src/domain/.`,
-    );
-  }
-}
-
-// 2. Flag wildcard postMessage(..., '*') targets in source files
+// 1. Flag wildcard postMessage(..., '*') targets in source files
 const wildcardRe = /\.postMessage\([^,\n]+,\s*['"]\*['"]\s*\)/g;
-for (const file of [...listSourceFiles('server'), ...listSourceFiles('src')]) {
+for (const file of srcFiles) {
   const content = readFileSync(path.join(ROOT, file), 'utf8');
   if (wildcardRe.test(content)) {
     errors.push(
       `Wildcard postMessage target "*" in ${file}. Specify an explicit target origin instead.`,
+    );
+  }
+}
+
+// 2. Prevent legacy backend /api/ references in the zero-backend client codebase
+const apiRe = /['"`]\/api\//g;
+for (const file of srcFiles) {
+  const content = readFileSync(path.join(ROOT, file), 'utf8');
+  if (apiRe.test(content)) {
+    errors.push(
+      `Legacy "/api/" reference found in ${file}. Bookshelf Beaver is zero-backend.`,
     );
   }
 }

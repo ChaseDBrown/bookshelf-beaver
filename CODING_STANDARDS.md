@@ -4,18 +4,15 @@ Judgement-call standards for code review. Mechanical rules live in `scripts/chec
 
 ## Shared types and boundaries
 
-- Keep shared client/server DTOs in `src/domain/` and re-export from `server/` or `src/services/` rather than redefining them.
-- Keep `src/components/` talking to the backend through `src/services/` boundaries rather than raw `fetch` calls.
-
-## Backend (`server/`)
-
-- Reuse shared transaction, row-mapping, and error-handling helpers instead of duplicating SQL or `catch` blocks across routes.
-- Validate untrusted external/file inputs before mutating the live database; keep destructive replacements atomic in a single transaction.
+- Keep domain DTOs and pure helpers/mappers in `src/domain/`.
+- Keep `src/components/` talking to persistence and external APIs through `src/services/` boundaries rather than raw `fetch` or IndexedDB calls.
+- Bookshelf Beaver is zero-backend: do not introduce `/api/` calls or server secrets.
 
 ## Frontend (`src/`)
 
 - Prefer CSS classes and theme variables from `src/styles/app.css` and `src/styles/themes.css` over repeated inline `style={{ ... }}` objects or raw hex colors.
 - Split modals once they combine multiple independent workflows (for example, local I/O, OAuth state, and remote file browsing) into focused subcomponents or hooks.
+- Validate untrusted external/file inputs before mutating IndexedDB; capture a Safety Snapshot before destructive Restores.
 - Check `event.origin` on `window.addEventListener('message', ...)` handlers and pair `postMessage` with an explicit origin.
 
 ## Domain vocabulary
