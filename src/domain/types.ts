@@ -7,7 +7,7 @@ export type MatchStatus = 'matched' | 'needs_review' | 'unmatched';
 export type MetadataSourceName =
   | 'TMDB'
   | 'Open Library'
-  | 'IGDB'
+  | 'Wikidata'
   | 'MusicBrainz'
   | 'Comic Vine';
 
@@ -215,7 +215,7 @@ export const MEDIA_TYPE_META: Record<
   tv: { label: 'TV Shows', singular: 'TV Show', source: 'TMDB', aspect: 'portrait' },
   book: { label: 'Books', singular: 'Book', source: 'Open Library', aspect: 'portrait' },
   comic: { label: 'Comics', singular: 'Comic Series', source: 'Comic Vine', aspect: 'portrait' },
-  game: { label: 'Video Games', singular: 'Video Game', source: 'IGDB', aspect: 'portrait' },
+  game: { label: 'Video Games', singular: 'Video Game', source: 'Wikidata', aspect: 'portrait' },
   music: { label: 'Music', singular: 'Album', source: 'MusicBrainz', aspect: 'square' },
 };
 

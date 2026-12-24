@@ -36,13 +36,19 @@ for (const file of srcFiles) {
   }
 }
 
-// 2. Prevent legacy backend /api/ references in the zero-backend client codebase
+// 2. Prevent legacy backend /api/ and retired IGDB references in the zero-backend client codebase
 const apiRe = /['"`]\/api\//g;
+const igdbRe = /\bigdb\b/i;
 for (const file of srcFiles) {
   const content = readFileSync(path.join(ROOT, file), 'utf8');
   if (apiRe.test(content)) {
     errors.push(
       `Legacy "/api/" reference found in ${file}. Bookshelf Beaver is zero-backend.`,
+    );
+  }
+  if (igdbRe.test(content)) {
+    errors.push(
+      `Retired IGDB reference found in ${file}. Video Game lookups use Wikidata.`,
     );
   }
 }

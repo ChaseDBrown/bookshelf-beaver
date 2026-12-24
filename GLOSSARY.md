@@ -25,7 +25,7 @@ The Title-level unit for music in the collection, grouping its individual tracks
 _Avoid_: Record, CD, song list
 
 **Metadata Source**:
-An external catalog (such as TMDB, Open Library, IGDB, MusicBrainz, or Comic Vine) that a Title can be matched against to populate rich details like cast, author, publisher, release year, and artwork.
+An external catalog (such as TMDB, Open Library, Wikidata, MusicBrainz, or Comic Vine) that a Title can be matched against to populate rich details like cast, author, publisher, release year, and artwork.
 _Avoid_: Scraper, provider, API feed
 
 **Match**:

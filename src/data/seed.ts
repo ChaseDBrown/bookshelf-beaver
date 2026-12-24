@@ -398,8 +398,8 @@ export const SEED_TITLES: Title[] = [
     coverMonogram: 'W3',
     match: {
       status: 'matched',
-      source: 'IGDB',
-      externalId: 'igdb-1942',
+      source: 'Wikidata',
+      externalId: 'wd-Q186437',
       confidence: 0.99,
       matchedAt: '2026-09-20T21:10:00Z',
     },
@@ -432,8 +432,8 @@ export const SEED_TITLES: Title[] = [
     coverMonogram: 'TOTK',
     match: {
       status: 'matched',
-      source: 'IGDB',
-      externalId: 'igdb-119388',
+      source: 'Wikidata',
+      externalId: 'wd-Q64585206',
       confidence: 0.99,
       matchedAt: '2026-08-05T13:00:00Z',
     },
@@ -464,8 +464,8 @@ export const SEED_TITLES: Title[] = [
     coverMonogram: 'HAD',
     match: {
       status: 'matched',
-      source: 'IGDB',
-      externalId: 'igdb-113112',
+      source: 'Wikidata',
+      externalId: 'wd-Q64030175',
       confidence: 0.97,
       matchedAt: '2026-10-18T22:00:00Z',
     },
@@ -497,8 +497,8 @@ export const SEED_TITLES: Title[] = [
     coverMonogram: 'CT',
     match: {
       status: 'needs_review',
-      source: 'IGDB',
-      externalId: 'igdb-1266',
+      source: 'Wikidata',
+      externalId: 'wd-Q847924',
       confidence: 0.78,
       matchedAt: '2026-11-11T17:45:00Z',
     },
@@ -957,8 +957,8 @@ export const MOCK_METADATA_CATALOG: MetadataCandidate[] = [
   },
   // Games
   {
-    externalId: 'igdb-1266',
-    source: 'IGDB',
+    externalId: 'wd-Q847924',
+    source: 'Wikidata',
     mediaType: 'game',
     title: 'Chrono Trigger',
     year: 1995,
@@ -978,8 +978,8 @@ export const MOCK_METADATA_CATALOG: MetadataCandidate[] = [
     },
   },
   {
-    externalId: 'igdb-119133',
-    source: 'IGDB',
+    externalId: 'wd-Q64592023',
+    source: 'Wikidata',
     mediaType: 'game',
     title: 'Elden Ring',
     year: 2022,
@@ -999,8 +999,8 @@ export const MOCK_METADATA_CATALOG: MetadataCandidate[] = [
     },
   },
   {
-    externalId: 'igdb-14593',
-    source: 'IGDB',
+    externalId: 'wd-Q29468941',
+    source: 'Wikidata',
     mediaType: 'game',
     title: 'Hollow Knight',
     year: 2017,
