@@ -26,6 +26,7 @@ import {
 import { IMPORT_SOURCE_PRESETS, ImportService } from '../services/ImportService';
 import { SettingsService } from '../services/SettingsService';
 import { useModalDialog } from '../hooks/useModalDialog';
+import { MetadataSourceBadge } from './MetadataSourceBadge';
 
 function getSourceIcon(kind: ImportSourceKind) {
   if (kind === 'calibre_library') return <BookMarked size={18} />;
@@ -396,7 +397,8 @@ export function ImportWizardModal({
                   {matchProgress?.running && (
                     <span className="badge badge-neutral" aria-live="polite">
                       <Loader2 size={11} className="spin" />
-                      Matching with TMDB: {matchProgress.completed} / {matchProgress.total}
+                      Matching with <MetadataSourceBadge source="TMDB" />:{' '}
+                      {matchProgress.completed} / {matchProgress.total}
                     </span>
                   )}
                   <span className="badge badge-accent">{mergeCount} merge</span>
@@ -485,7 +487,8 @@ export function ImportWizardModal({
                             ) : row.autoMatchCandidate ? (
                               <span className="badge badge-physical">
                                 <CheckCircle2 size={11} />
-                                {row.autoMatchCandidate.source} ({Math.round(row.autoMatchCandidate.confidence * 100)}%)
+                                <MetadataSourceBadge source={row.autoMatchCandidate.source} /> (
+                                {Math.round(row.autoMatchCandidate.confidence * 100)}%)
                               </span>
                             ) : (
                               <span className="badge badge-warn">Unmatched (manual later)</span>

@@ -447,10 +447,23 @@ test('non-demo mode hides samples and simulated match toggle, matches CSV via TM
   await startFreshDialog.getByRole('button', { name: 'Start Fresh', exact: true }).click();
   await expect(page.getByText('Cleared collection and left demo mode')).toBeVisible();
 
-  // Settings should not expose a simulated matches toggle; save a TMDB API key
+  // Settings should not expose a simulated matches toggle; verify TMDB attribution and save a TMDB API key
+  await expect(
+    page
+      .getByRole('complementary')
+      .getByText('This product uses the TMDB API but is not endorsed or certified by TMDB.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('complementary').getByRole('link', { name: 'The Movie Database (TMDB)' }),
+  ).toHaveAttribute('href', 'https://www.themoviedb.org/');
   await page.getByRole('complementary').getByRole('button', { name: 'Settings' }).click();
   const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(settingsDialog.getByText(/Simulated & fallback Metadata Source matches/i)).toHaveCount(0);
+  await expect(
+    settingsDialog.getByText(
+      'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+    ),
+  ).toBeVisible();
   await settingsDialog.getByLabel('TMDB API Key (optional)').fill('e2e-tmdb-key');
   await settingsDialog.getByRole('button', { name: 'Save Settings' }).click();
   await expect(settingsDialog).toHaveCount(0);
@@ -472,12 +485,13 @@ test('non-demo mode hides samples and simulated match toggle, matches CSV via TM
     buffer: Buffer.from(csv, 'utf8'),
   });
 
-  await expect(
-    importDialog.getByRole('row', { name: /Interstellar/ }).getByText(/TMDB \(99%\)/),
-  ).toBeVisible();
-  await expect(
-    importDialog.getByRole('row', { name: /Broken Poster Film/ }).getByText(/TMDB \(99%\)/),
-  ).toBeVisible();
+  const interstellarImportRow = importDialog.getByRole('row', { name: /Interstellar/ });
+  await expect(interstellarImportRow.getByAltText('TMDB')).toBeVisible();
+  await expect(interstellarImportRow.getByText('(99%)')).toBeVisible();
+
+  const brokenPosterImportRow = importDialog.getByRole('row', { name: /Broken Poster Film/ });
+  await expect(brokenPosterImportRow.getByAltText('TMDB')).toBeVisible();
+  await expect(brokenPosterImportRow.getByText('(99%)')).toBeVisible();
 
   await importDialog.getByRole('button', { name: 'Review Summary' }).click();
   await importDialog.getByRole('button', { name: 'Import 2 Items' }).click();

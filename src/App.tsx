@@ -49,6 +49,8 @@ import { ImportWizardModal } from './components/ImportWizardModal';
 import { SettingsModal } from './components/SettingsModal';
 import { StartFreshModal } from './components/StartFreshModal';
 import { TitleDetailModal } from './components/TitleDetailModal';
+import { MetadataSourceBadge } from './components/MetadataSourceBadge';
+import { TmdbAttribution } from './components/TmdbAttribution';
 
 const THEMES: { id: ThemeId; label: string; swatch: string }[] = [
   { id: 'warm-bookshelf', label: 'Warm Bookshelf', swatch: '#f6f0e4' },
@@ -303,14 +305,18 @@ export function App() {
           : 'All Media';
 
   const collectionSubtitle =
-    nav.kind === 'media'
-      ? `Matched via ${MEDIA_TYPE_META[nav.mediaType].source}. Track physical copies and digital platforms side by side.`
-      : nav.kind === 'list'
-        ? lists.find((l) => l.id === nav.listId)?.description ??
-          'Custom cross-media List.'
-        : nav.kind === 'shelf'
-          ? `Physical Holdings located on "${nav.shelfName}".`
-          : 'Every Movie, TV Show, Book, Comic Series, Video Game, and Album in your collection.';
+    nav.kind === 'media' ? (
+      <>
+        Matched via <MetadataSourceBadge source={MEDIA_TYPE_META[nav.mediaType].source} />. Track
+        physical copies and digital platforms side by side.
+      </>
+    ) : nav.kind === 'list' ? (
+      lists.find((l) => l.id === nav.listId)?.description ?? 'Custom cross-media List.'
+    ) : nav.kind === 'shelf' ? (
+      `Physical Holdings located on "${nav.shelfName}".`
+    ) : (
+      'Every Movie, TV Show, Book, Comic Series, Video Game, and Album in your collection.'
+    );
 
   if (loadError) {
     return (
@@ -527,6 +533,7 @@ export function App() {
               </span>
             </button>
           )}
+          <TmdbAttribution variant="sidebar" />
         </div>
       </aside>
 

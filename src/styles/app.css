@@ -1502,3 +1502,66 @@ button {
   gap: 10px;
   flex: 1;
 }
+
+/* Metadata Source Logos & TMDB Attribution */
+.metadata-source-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 0;
+}
+
+.metadata-source-logo--tmdb {
+  background: #0d253f;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+[data-theme='cinema-dark'] .metadata-source-logo--tmdb {
+  background: transparent;
+  padding: 0;
+}
+
+.metadata-source-logo {
+  display: block;
+  height: 10px;
+  width: auto;
+}
+
+.tmdb-attribution {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.tmdb-attribution--sidebar {
+  margin-top: 8px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--border);
+}
+
+.tmdb-attribution--settings {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.tmdb-attribution-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.tmdb-attribution-link .metadata-source-logo {
+  height: 12px;
+}
+
+.tmdb-attribution-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}

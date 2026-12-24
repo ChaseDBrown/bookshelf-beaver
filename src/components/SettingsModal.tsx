@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../hooks/useModalDialog';
 import { SettingsService } from '../services/SettingsService';
+import { TmdbAttribution } from './TmdbAttribution';
 
 interface Props {
   onClose: () => void;
@@ -107,6 +108,7 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
                 Used for direct browser lookups against the TMDB Metadata Source for movies and TV
                 shows. Leave blank to use the built-in fallback catalog.
               </small>
+              <TmdbAttribution variant="settings" />
             </div>
 
             <div className="field full">
