@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_LISTS, SEED_TITLES } from '../data/seed';
 import type { List, Title } from '../domain/types';
-import {
-  CollectionService,
-  DEFAULT_SHELVES,
-  generateId,
-} from './CollectionService';
+import { CollectionService, DEFAULT_SHELVES } from './CollectionService';
+import { generateId } from './id';
 import {
   COLLECTION_DB_NAME,
   COLLECTION_DB_VERSION,

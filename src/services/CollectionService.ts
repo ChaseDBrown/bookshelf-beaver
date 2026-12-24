@@ -10,7 +10,7 @@ import {
   withDb,
 } from './idb';
 
-export { DEFAULT_SHELVES, generateId };
+export { DEFAULT_SHELVES };
 
 export interface CollectionState {
   titles: Title[];

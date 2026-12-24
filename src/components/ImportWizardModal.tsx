@@ -20,7 +20,8 @@ import {
   type MergeResolution,
   type Title,
 } from '../domain/types';
-import { CollectionService, generateId } from '../services/CollectionService';
+import { CollectionService } from '../services/CollectionService';
+import { generateId } from '../services/id';
 import { IMPORT_SOURCE_PRESETS, ImportService } from '../services/ImportService';
 import { useModalDialog } from '../hooks/useModalDialog';
 

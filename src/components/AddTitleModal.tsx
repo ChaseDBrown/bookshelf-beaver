@@ -8,7 +8,8 @@ import {
   type MetadataCandidate,
   type Title,
 } from '../domain/types';
-import { CollectionService, generateId } from '../services/CollectionService';
+import { CollectionService } from '../services/CollectionService';
+import { generateId } from '../services/id';
 import { PosterArt } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
