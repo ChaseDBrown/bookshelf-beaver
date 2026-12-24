@@ -30,3 +30,7 @@ This ADR supersedes [ADR-0003](0003-sqlite-backups-and-google-drive-oauth.md) (S
 - **Trade-off (no legacy `.sqlite` Backups)**: Users migrating from earlier server-backed builds cannot import `.sqlite` files directly; Backups are strictly versioned JSON going forward.
 - **Trade-off (API key & OAuth ergonomics)**: Users supply their own TMDB key if they want live movie/TV lookups, and Google Drive only sees files created or opened by the app (`drive.file`).
 - **Benefit (zero infrastructure)**: The app deploys as static files (e.g., GitHub Pages) with no backend process, database server, or secret management.
+
+## Later additions
+
+- Subsequent commits extended `src/services/MetadataSourceService.ts` and `src/services/SettingsService.ts` with an optional user-supplied **Comic Vine** API key for live Comic Series lookups, and `src/services/ImportService.ts` with **CBZ / CBR** folder scans (`cbz_folder`). See `src/services/` and `README.md` for current supported integrations.
