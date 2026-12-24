@@ -1,6 +1,18 @@
 import Fastify from 'fastify';
 import type { Holding, List, MediaType, Title } from '../src/domain/types';
+import {
+  BackupError,
+  buildBackupFilename,
+  MAX_BACKUP_SIZE_BYTES,
+  saveSafetySnapshot,
+  validateBackupBuffer,
+} from './backup';
 import { createDatabase, DEFAULT_DATABASE_PATH } from './db';
+import {
+  createGoogleDriveService,
+  GoogleDriveError,
+  type GoogleDriveServiceOptions,
+} from './gdrive';
 import {
   ImporterError,
   importCalibreLibrary,
@@ -23,13 +35,27 @@ export interface BuildAppOptions {
   databasePath?: string;
   logger?: boolean;
   metadata?: MetadataServiceOptions;
+  googleDrive?: GoogleDriveServiceOptions;
 }
 
 export function buildApp(options: BuildAppOptions = {}) {
   const dbPath = options.databasePath ?? process.env.DATABASE_PATH ?? DEFAULT_DATABASE_PATH;
   const repo = createDatabase(dbPath);
   const metadataService = createMetadataService(options.metadata);
+  const gdriveService = createGoogleDriveService(dbPath, options.googleDrive);
   const app = Fastify({ logger: options.logger ?? false });
+
+  const binaryBodyLimit = MAX_BACKUP_SIZE_BYTES + 1024 * 1024;
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: binaryBodyLimit },
+    (_req, body, done) => done(null, body),
+  );
+  app.addContentTypeParser(
+    'application/x-sqlite3',
+    { parseAs: 'buffer', bodyLimit: binaryBodyLimit },
+    (_req, body, done) => done(null, body),
+  );
 
   app.addHook('onClose', async () => {
     repo.close();
@@ -201,6 +227,201 @@ export function buildApp(options: BuildAppOptions = {}) {
   app.post('/api/reset', async () => {
     return repo.resetToSeed();
   });
+
+  // Backup & Restore
+  app.get('/api/backup/export', async (_req, reply) => {
+    const buffer = repo.exportSnapshotBuffer();
+    const filename = buildBackupFilename();
+    return reply
+      .header('Content-Type', 'application/x-sqlite3')
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .send(buffer);
+  });
+
+  const handleBackupError = (
+    reply: import('fastify').FastifyReply,
+    err: unknown,
+    fallback: string,
+  ) => {
+    if (err instanceof GoogleDriveError || err instanceof BackupError) {
+      return reply.code(err.statusCode).send({ error: err.message });
+    }
+    const msg = err instanceof Error ? err.message : fallback;
+    return reply.code(500).send({ error: msg });
+  };
+
+  const restoreFromBuffer = (buffer: Buffer) => {
+    const validated = validateBackupBuffer(buffer);
+    const safetySnapshot = saveSafetySnapshot(repo);
+    const collection = repo.replaceCollection(validated.collection);
+    return {
+      collection,
+      counts: validated.counts,
+      safetySnapshot,
+    };
+  };
+
+  app.post('/api/backup/restore/inspect', async (req, reply) => {
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    try {
+      const validated = validateBackupBuffer(buffer);
+      return {
+        counts: validated.counts,
+        sizeBytes: validated.sizeBytes,
+      };
+    } catch (err) {
+      return handleBackupError(reply, err, 'Invalid backup file.');
+    }
+  });
+
+  app.post('/api/backup/restore', async (req, reply) => {
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    try {
+      return restoreFromBuffer(buffer);
+    } catch (err) {
+      return handleBackupError(reply, err, 'Failed to restore backup.');
+    }
+  });
+
+  // Google Drive Backup & Restore
+  const handleDriveError = handleBackupError;
+
+  app.get('/api/gdrive/status', async () => {
+    return gdriveService.getStatus();
+  });
+
+  app.get('/api/gdrive/auth-url', async (_req, reply) => {
+    try {
+      return { url: gdriveService.createAuthUrl() };
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to start Google Drive authorization.');
+    }
+  });
+
+  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
+    '/api/gdrive/callback',
+    async (req, reply) => {
+      if (req.query.error) {
+        return reply
+          .code(400)
+          .header('Content-Type', 'text/html; charset=utf-8')
+          .send(
+            '<!doctype html><html><body><h2>Google Drive connection cancelled</h2><p>You can close this window and return to Bookshelf Beaver.</p></body></html>',
+          );
+      }
+      try {
+        await gdriveService.handleCallback(req.query.code ?? '', req.query.state ?? '');
+        return reply
+          .code(200)
+          .header('Content-Type', 'text/html; charset=utf-8')
+          .send(
+            '<!doctype html><html><body><h2>Google Drive connected</h2><p>You can close this window and return to Bookshelf Beaver.</p><script>if(window.opener){window.opener.postMessage({type:"gdrive-connected"},window.location.origin);window.close();}</script></body></html>',
+          );
+      } catch (err) {
+        return handleDriveError(reply, err, 'Failed to complete Google Drive authorization.');
+      }
+    },
+  );
+
+  app.post('/api/gdrive/disconnect', async (_req, reply) => {
+    try {
+      return gdriveService.disconnect();
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to disconnect Google Drive.');
+    }
+  });
+
+  app.get<{ Querystring: { parentId?: string } }>('/api/gdrive/folders', async (req, reply) => {
+    try {
+      const folders = await gdriveService.listFolders(req.query.parentId);
+      return { folders };
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to list Google Drive folders.');
+    }
+  });
+
+  app.post<{ Body: { name?: string; parentId?: string } }>(
+    '/api/gdrive/folders',
+    async (req, reply) => {
+      try {
+        const folder = await gdriveService.createFolder(
+          req.body?.name ?? '',
+          req.body?.parentId,
+        );
+        return reply.code(201).send(folder);
+      } catch (err) {
+        return handleDriveError(reply, err, 'Failed to create Google Drive folder.');
+      }
+    },
+  );
+
+  app.put<{ Body: { id?: string; name?: string } }>('/api/gdrive/folder', async (req, reply) => {
+    try {
+      return gdriveService.selectFolder({
+        id: req.body?.id ?? '',
+        name: req.body?.name ?? '',
+      });
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to select Google Drive folder.');
+    }
+  });
+
+  app.post('/api/gdrive/backups', async (_req, reply) => {
+    try {
+      const buffer = repo.exportSnapshotBuffer();
+      const filename = buildBackupFilename();
+      const file = await gdriveService.uploadBackup(buffer, filename);
+      return reply.code(201).send(file);
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to upload Backup to Google Drive.');
+    }
+  });
+
+  app.get('/api/gdrive/backups', async (_req, reply) => {
+    try {
+      const backups = await gdriveService.listBackups();
+      return { backups };
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to list Google Drive Backups.');
+    }
+  });
+
+  app.delete<{ Params: { fileId: string } }>('/api/gdrive/backups/:fileId', async (req, reply) => {
+    try {
+      await gdriveService.deleteBackup(req.params.fileId);
+      return reply.code(204).send();
+    } catch (err) {
+      return handleDriveError(reply, err, 'Failed to delete Google Drive Backup.');
+    }
+  });
+
+  app.post<{ Params: { fileId: string } }>(
+    '/api/gdrive/backups/:fileId/inspect',
+    async (req, reply) => {
+      try {
+        const buffer = await gdriveService.downloadBackup(req.params.fileId);
+        const validated = validateBackupBuffer(buffer);
+        return {
+          counts: validated.counts,
+          sizeBytes: validated.sizeBytes,
+        };
+      } catch (err) {
+        return handleDriveError(reply, err, 'Failed to inspect Google Drive Backup.');
+      }
+    },
+  );
+
+  app.post<{ Params: { fileId: string } }>(
+    '/api/gdrive/backups/:fileId/restore',
+    async (req, reply) => {
+      try {
+        const buffer = await gdriveService.downloadBackup(req.params.fileId);
+        return restoreFromBuffer(buffer);
+      } catch (err) {
+        return handleDriveError(reply, err, 'Failed to restore Google Drive Backup.');
+      }
+    },
+  );
 
   // Metadata Sources
   app.get('/api/metadata/providers', async () => {
