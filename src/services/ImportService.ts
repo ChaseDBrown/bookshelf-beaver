@@ -1,4 +1,5 @@
 import type {
+  Holding,
   HoldingKind,
   ImportDraftRow,
   ImportSourceKind,
@@ -6,9 +7,18 @@ import type {
   Title,
   Track,
 } from '../domain/types';
+import { IMPORT_SAMPLE_PRESETS } from '../data/importPresets';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import { findBestMatch } from '../domain/metadata';
+import { assembleTitle } from '../domain/title';
 import { generateId } from './id';
+
+export interface ImportCommitResult {
+  titles: Title[];
+  created: number;
+  merged: number;
+  skipped: number;
+}
 
 export interface ImportCandidatePayload {
   mediaType: MediaType;
@@ -343,10 +353,6 @@ async function parseBrowserAudioFile(file: File): Promise<ParsedAudioTrack | nul
 }
 
 export const ImportService = {
-  candidatesToDraftRows,
-  parseCalibreOpfXml,
-  groupTracksToAlbumCandidates,
-
   async importCalibreFiles(files: File[], existingTitles: Title[]): Promise<ImportDraftRow[]> {
     const opfFiles = files.filter((file) => {
       const name = file.name.toLowerCase();
@@ -478,185 +484,76 @@ export const ImportService = {
   },
 
   loadSamplePreset(sourceKind: ImportSourceKind, existingTitles: Title[]): ImportDraftRow[] {
-    if (sourceKind === 'movies_tv_csv') {
-      return attachDuplicateDetection(
-        [
-          {
-            id: generateId('imp'),
-            mediaType: 'movie',
-            title: 'Arrival',
-            year: 2016,
-            holdingKind: 'physical',
-            platformOrFormat: '4K Blu-ray',
-            notes: 'From movie-shelf.csv',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'movie',
-            title: 'Parasite',
-            year: 2019,
-            holdingKind: 'digital',
-            platformOrFormat: 'Apple TV',
-            notes: 'Digital-only',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'tv',
-            title: 'The Bear',
-            year: 2022,
-            holdingKind: 'digital',
-            platformOrFormat: 'Apple TV',
-            ownedSeasons: [1, 2],
-            notes: 'Seasons 1–2 bundle',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'tv',
-            title: 'Better Call Saul',
-            year: 2015,
-            holdingKind: 'digital',
-            platformOrFormat: 'Prime Video',
-            ownedSeasons: [6],
-            notes: 'Merges S6 onto existing show!',
-          },
-        ],
-        existingTitles,
-      );
-    }
+    const rows = IMPORT_SAMPLE_PRESETS[sourceKind].map((row) => ({
+      ...row,
+      ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+      tracklistHint: row.tracklistHint ? row.tracklistHint.map((t) => ({ ...t })) : undefined,
+      id: generateId('imp'),
+    }));
+    return attachDuplicateDetection(rows, existingTitles);
+  },
 
-    if (sourceKind === 'books_csv') {
-      return attachDuplicateDetection(
-        [
-          {
-            id: generateId('imp'),
-            mediaType: 'book',
-            title: 'Circe',
-            year: 2018,
-            holdingKind: 'physical',
-            platformOrFormat: 'Hardcover',
-            creatorHint: 'Madeline Miller',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'book',
-            title: 'Piranesi',
-            year: 2020,
-            holdingKind: 'digital',
-            platformOrFormat: 'Kindle',
-            creatorHint: 'Susanna Clarke',
-            notes: 'Travel copy — merges onto existing Book',
-          },
-        ],
-        existingTitles,
-      );
-    }
+  commitImport(existingTitles: Title[], rows: ImportDraftRow[]): ImportCommitResult {
+    const nextTitles = [...existingTitles];
+    let created = 0;
+    let merged = 0;
+    let skipped = 0;
 
-    if (sourceKind === 'calibre_library') {
-      return attachDuplicateDetection(
-        [
-          {
-            id: generateId('imp'),
-            mediaType: 'book',
-            title: 'The Three-Body Problem',
-            year: 2008,
-            holdingKind: 'digital',
-            platformOrFormat: 'Calibre EPUB',
-            creatorHint: 'Cixin Liu',
-            notes: 'Found in Calibre/Cixin Liu/',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'book',
-            title: 'Circe',
-            year: 2018,
-            holdingKind: 'digital',
-            platformOrFormat: 'Calibre EPUB',
-            creatorHint: 'Madeline Miller',
-            notes: 'Found in Calibre/Madeline Miller/',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'book',
-            title: 'Project Hail Mary',
-            year: 2021,
-            holdingKind: 'digital',
-            platformOrFormat: 'Calibre EPUB',
-            creatorHint: 'Andy Weir',
-            notes: 'Backup EPUB — merges onto existing Book',
-          },
-        ],
-        existingTitles,
-      );
-    }
+    for (const row of rows) {
+      if (row.resolution === 'skip') {
+        skipped++;
+        continue;
+      }
 
-    if (sourceKind === 'games_csv') {
-      return attachDuplicateDetection(
-        [
-          {
-            id: generateId('imp'),
-            mediaType: 'game',
-            title: 'Elden Ring',
-            year: 2022,
-            holdingKind: 'physical',
-            platformOrFormat: 'PS5',
-            notes: 'Launch Edition',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'game',
-            title: 'Hollow Knight',
-            year: 2017,
-            holdingKind: 'digital',
-            platformOrFormat: 'Steam',
-          },
-          {
-            id: generateId('imp'),
-            mediaType: 'game',
-            title: 'The Witcher 3: Wild Hunt',
-            year: 2015,
-            holdingKind: 'physical',
-            platformOrFormat: 'PS5',
-            notes: 'Next-gen disc — merges onto existing Game',
-          },
-        ],
-        existingTitles,
-      );
-    }
+      const holding: Holding = {
+        id: generateId('h'),
+        kind: row.holdingKind,
+        platformOrFormat: row.platformOrFormat,
+        notes: row.notes,
+        ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+        acquiredAt: new Date().toISOString().slice(0, 10),
+      };
 
-    // mp3_folder
-    return attachDuplicateDetection(
-      [
-        {
-          id: generateId('imp'),
-          mediaType: 'music',
-          title: 'Random Access Memories',
-          year: 2013,
-          holdingKind: 'digital',
-          platformOrFormat: 'Local MP3',
-          creatorHint: 'Daft Punk',
-          trackCountHint: 13,
-          notes: '~/Music/Daft Punk/RAM (320kbps MP3)',
-          tracklistHint: [
-            { trackNumber: 1, title: 'Give Life Back to Music', duration: '4:34' },
-            { trackNumber: 2, title: 'The Game of Love', duration: '5:22' },
-            { trackNumber: 3, title: 'Giorgio by Moroder', duration: '9:04' },
-            { trackNumber: 4, title: 'Instant Crush', duration: '5:37' },
-            { trackNumber: 5, title: 'Get Lucky', duration: '6:09' },
-          ],
+      if (row.resolution === 'attach_holding' && row.existingTitleId) {
+        const idx = nextTitles.findIndex((t) => t.id === row.existingTitleId);
+        if (idx >= 0) {
+          const existing = nextTitles[idx];
+          nextTitles[idx] = {
+            ...existing,
+            holdings: [...existing.holdings, holding],
+          };
+          merged++;
+          continue;
+        }
+      }
+
+      const newTitle = assembleTitle({
+        id: generateId('title'),
+        mediaType: row.mediaType,
+        title: row.title,
+        year: row.year,
+        holdings: [holding],
+        candidate: row.autoMatchCandidate,
+        confidenceThreshold: 0.85,
+        metadataHints: {
+          creator: row.creatorHint,
+          publisher: row.publisherHint,
+          isbn: row.isbnHint,
+          platforms: [row.platformOrFormat],
+          ownedSeasons: row.ownedSeasons,
+          tracklist: row.tracklistHint,
         },
-        {
-          id: generateId('imp'),
-          mediaType: 'music',
-          title: 'In Rainbows',
-          year: 2007,
-          holdingKind: 'digital',
-          platformOrFormat: 'FLAC Library',
-          creatorHint: 'Radiohead',
-          trackCountHint: 10,
-          notes: '~/Music/Radiohead/In Rainbows (FLAC) — merges onto existing Album',
-        },
-      ],
-      existingTitles,
-    );
+      });
+
+      nextTitles.unshift(newTitle);
+      created++;
+    }
+
+    return {
+      titles: nextTitles,
+      created,
+      merged,
+      skipped,
+    };
   },
 };

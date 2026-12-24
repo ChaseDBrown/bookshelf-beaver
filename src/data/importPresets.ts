@@ -1,0 +1,147 @@
+import type { ImportDraftRow, ImportSourceKind } from '../domain/types';
+
+export type ImportSampleRow = Omit<
+  ImportDraftRow,
+  'id' | 'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'
+>;
+
+export const IMPORT_SAMPLE_PRESETS: Record<ImportSourceKind, ImportSampleRow[]> = {
+  movies_tv_csv: [
+    {
+      mediaType: 'movie',
+      title: 'Arrival',
+      year: 2016,
+      holdingKind: 'physical',
+      platformOrFormat: '4K Blu-ray',
+      notes: 'From movie-shelf.csv',
+    },
+    {
+      mediaType: 'movie',
+      title: 'Parasite',
+      year: 2019,
+      holdingKind: 'digital',
+      platformOrFormat: 'Apple TV',
+      notes: 'Digital-only',
+    },
+    {
+      mediaType: 'tv',
+      title: 'The Bear',
+      year: 2022,
+      holdingKind: 'digital',
+      platformOrFormat: 'Apple TV',
+      ownedSeasons: [1, 2],
+      notes: 'Seasons 1–2 bundle',
+    },
+    {
+      mediaType: 'tv',
+      title: 'Better Call Saul',
+      year: 2015,
+      holdingKind: 'digital',
+      platformOrFormat: 'Prime Video',
+      ownedSeasons: [6],
+      notes: 'Merges S6 onto existing show!',
+    },
+  ],
+  books_csv: [
+    {
+      mediaType: 'book',
+      title: 'Circe',
+      year: 2018,
+      holdingKind: 'physical',
+      platformOrFormat: 'Hardcover',
+      creatorHint: 'Madeline Miller',
+    },
+    {
+      mediaType: 'book',
+      title: 'Piranesi',
+      year: 2020,
+      holdingKind: 'digital',
+      platformOrFormat: 'Kindle',
+      creatorHint: 'Susanna Clarke',
+      notes: 'Travel copy — merges onto existing Book',
+    },
+  ],
+  calibre_library: [
+    {
+      mediaType: 'book',
+      title: 'The Three-Body Problem',
+      year: 2008,
+      holdingKind: 'digital',
+      platformOrFormat: 'Calibre EPUB',
+      creatorHint: 'Cixin Liu',
+      notes: 'Found in Calibre/Cixin Liu/',
+    },
+    {
+      mediaType: 'book',
+      title: 'Circe',
+      year: 2018,
+      holdingKind: 'digital',
+      platformOrFormat: 'Calibre EPUB',
+      creatorHint: 'Madeline Miller',
+      notes: 'Found in Calibre/Madeline Miller/',
+    },
+    {
+      mediaType: 'book',
+      title: 'Project Hail Mary',
+      year: 2021,
+      holdingKind: 'digital',
+      platformOrFormat: 'Calibre EPUB',
+      creatorHint: 'Andy Weir',
+      notes: 'Backup EPUB — merges onto existing Book',
+    },
+  ],
+  games_csv: [
+    {
+      mediaType: 'game',
+      title: 'Elden Ring',
+      year: 2022,
+      holdingKind: 'physical',
+      platformOrFormat: 'PS5',
+      notes: 'Launch Edition',
+    },
+    {
+      mediaType: 'game',
+      title: 'Hollow Knight',
+      year: 2017,
+      holdingKind: 'digital',
+      platformOrFormat: 'Steam',
+    },
+    {
+      mediaType: 'game',
+      title: 'The Witcher 3: Wild Hunt',
+      year: 2015,
+      holdingKind: 'physical',
+      platformOrFormat: 'PS5',
+      notes: 'Next-gen disc — merges onto existing Game',
+    },
+  ],
+  mp3_folder: [
+    {
+      mediaType: 'music',
+      title: 'Random Access Memories',
+      year: 2013,
+      holdingKind: 'digital',
+      platformOrFormat: 'Local MP3',
+      creatorHint: 'Daft Punk',
+      trackCountHint: 13,
+      notes: '~/Music/Daft Punk/RAM (320kbps MP3)',
+      tracklistHint: [
+        { trackNumber: 1, title: 'Give Life Back to Music', duration: '4:34' },
+        { trackNumber: 2, title: 'The Game of Love', duration: '5:22' },
+        { trackNumber: 3, title: 'Giorgio by Moroder', duration: '9:04' },
+        { trackNumber: 4, title: 'Instant Crush', duration: '5:37' },
+        { trackNumber: 5, title: 'Get Lucky', duration: '6:09' },
+      ],
+    },
+    {
+      mediaType: 'music',
+      title: 'In Rainbows',
+      year: 2007,
+      holdingKind: 'digital',
+      platformOrFormat: 'FLAC Library',
+      creatorHint: 'Radiohead',
+      trackCountHint: 10,
+      notes: '~/Music/Radiohead/In Rainbows (FLAC) — merges onto existing Album',
+    },
+  ],
+};

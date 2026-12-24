@@ -11,7 +11,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { assembleTitle } from '../domain/title';
 import {
   MEDIA_TYPE_META,
   formatSeasonRanges,
@@ -20,7 +19,6 @@ import {
   type MergeResolution,
   type Title,
 } from '../domain/types';
-import { CollectionService, generateId } from '../services/CollectionService';
 import { IMPORT_SOURCE_PRESETS, ImportService } from '../services/ImportService';
 import { useModalDialog } from '../hooks/useModalDialog';
 
@@ -110,53 +108,10 @@ export function ImportWizardModal({
   ).length;
 
   const handleCommit = () => {
-    const nextTitles = [...existingTitles];
-    let merged = 0;
-    let created = 0;
-
-    for (const row of rows) {
-      if (row.resolution === 'skip') continue;
-
-      const holding = CollectionService.createHolding({
-        kind: row.holdingKind,
-        platformOrFormat: row.platformOrFormat,
-        notes: row.notes,
-        ownedSeasons: row.ownedSeasons,
-      });
-
-      if (row.resolution === 'attach_holding' && row.existingTitleId) {
-        const idx = nextTitles.findIndex((t) => t.id === row.existingTitleId);
-        if (idx >= 0) {
-          nextTitles[idx] = {
-            ...nextTitles[idx],
-            holdings: [...nextTitles[idx].holdings, holding],
-          };
-          merged++;
-          continue;
-        }
-      }
-
-      const newTitle = assembleTitle({
-        id: generateId('title'),
-        mediaType: row.mediaType,
-        title: row.title,
-        year: row.year,
-        holdings: [holding],
-        candidate: row.autoMatchCandidate,
-        confidenceThreshold: 0.85,
-        metadataHints: {
-          creator: row.creatorHint,
-          publisher: row.publisherHint,
-          isbn: row.isbnHint,
-          platforms: [row.platformOrFormat],
-          ownedSeasons: row.ownedSeasons,
-          tracklist: row.tracklistHint,
-        },
-      });
-
-      nextTitles.unshift(newTitle);
-      created++;
-    }
+    const { titles: nextTitles, created, merged } = ImportService.commitImport(
+      existingTitles,
+      rows,
+    );
 
     onCommit(
       nextTitles,
