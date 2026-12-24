@@ -44,7 +44,7 @@ export function SettingsModal({ onClose, onNotify }: Props) {
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="modal-title-group">
             <KeyRound size={18} />
             <h2 id={titleId} className="modal-title">
               Settings
@@ -56,18 +56,10 @@ export function SettingsModal({ onClose, onNotify }: Props) {
         </div>
 
         <form onSubmit={handleSave}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div
-              className="panel"
-              style={{
-                display: 'flex',
-                gap: 10,
-                alignItems: 'flex-start',
-                padding: '10px 12px',
-              }}
-            >
-              <ShieldCheck size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-              <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: 'var(--text-muted)' }}>
+          <div className="modal-body modal-body-stack">
+            <div className="panel info-banner">
+              <ShieldCheck size={16} className="info-banner-icon" />
+              <p>
                 These values stay only in this browser&apos;s local storage and are never included
                 in local or Google Drive Backups.
               </p>
@@ -75,11 +67,10 @@ export function SettingsModal({ onClose, onNotify }: Props) {
 
             <div className="field full">
               <label htmlFor="settings-tmdb-key">TMDB API Key (optional)</label>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className="field-row">
                 <input
                   id="settings-tmdb-key"
                   className="input"
-                  style={{ flex: 1 }}
                   type={showTmdbKey ? 'text' : 'password'}
                   value={tmdbApiKey}
                   onChange={(event) => setTmdbApiKey(event.target.value)}
@@ -105,7 +96,7 @@ export function SettingsModal({ onClose, onNotify }: Props) {
                   Clear
                 </button>
               </div>
-              <small style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+              <small className="field-hint">
                 Used for direct browser lookups against the TMDB Metadata Source for movies and TV
                 shows. Leave blank to use the built-in fallback catalog.
               </small>
@@ -115,11 +106,10 @@ export function SettingsModal({ onClose, onNotify }: Props) {
               <label htmlFor="settings-google-client-id">
                 Google OAuth Client ID Override (optional)
               </label>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className="field-row">
                 <input
                   id="settings-google-client-id"
                   className="input"
-                  style={{ flex: 1 }}
                   type="text"
                   value={googleClientId}
                   onChange={(event) => setGoogleClientId(event.target.value)}
@@ -137,7 +127,7 @@ export function SettingsModal({ onClose, onNotify }: Props) {
                   Clear
                 </button>
               </div>
-              <small style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+              <small className="field-hint">
                 {buildTimeClientId
                   ? 'Overrides the build-time public Client ID for Google Drive Backup & Restore.'
                   : 'No build-time Client ID is configured. Provide a public OAuth Client ID to enable Google Drive Backup & Restore.'}

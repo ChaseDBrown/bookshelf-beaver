@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
+  await page.route('https://openlibrary.org/**', (route) => route.abort());
+  await page.route('https://musicbrainz.org/**', (route) => route.abort());
   await page.goto('/');
   await page.evaluate(async () => {
     window.localStorage.clear();

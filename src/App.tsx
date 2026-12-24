@@ -303,10 +303,10 @@ export function App() {
 
   if (loadError) {
     return (
-      <main className="content" style={{ maxWidth: 560, margin: '80px auto' }}>
-        <div className="panel" role="alert" style={{ padding: 24 }}>
-          <h1 style={{ marginTop: 0 }}>Could not load collection</h1>
-          <p style={{ color: 'var(--text-muted)' }}>
+      <main className="content error-state">
+        <div className="panel error-state-panel" role="alert">
+          <h1>Could not load collection</h1>
+          <p className="error-state-muted">
             Bookshelf Beaver stores your collection locally in IndexedDB, and loading failed:
           </p>
           <p>{loadError}</p>
