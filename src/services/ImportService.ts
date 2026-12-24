@@ -6,7 +6,7 @@ import type {
   Title,
   Track,
 } from '../domain/types';
-import { generateId } from './CollectionService';
+import { generateId } from './id';
 import { MetadataSourceService } from './MetadataSourceService';
 
 export interface ImportCandidatePayload {

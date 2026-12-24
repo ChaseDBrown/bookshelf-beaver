@@ -1,107 +1,269 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_LISTS, SEED_TITLES } from '../data/seed';
 import type { List, Title } from '../domain/types';
-import { CollectionService, DEFAULT_SHELVES, generateId } from './CollectionService';
+import {
+  CollectionService,
+  DEFAULT_SHELVES,
+  generateId,
+} from './CollectionService';
+import {
+  COLLECTION_DB_NAME,
+  COLLECTION_DB_VERSION,
+  SAFETY_SNAPSHOTS_STORE,
+  openCollectionDb,
+} from './idb';
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+/**
+ * Minimal in-memory IndexedDB stub supporting the subset of IDB APIs used by
+ * CollectionService (open, createObjectStore, transaction, get/put/clear/getAll).
+ */
+function createMemoryIndexedDB() {
+  const databases = new Map<
+    string,
+    { version: number; stores: Map<string, Map<string, unknown>>; keyPaths: Map<string, string | undefined> }
+  >();
 
-function mockFetch(responseBody: unknown, status = 200) {
-  const fn = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => responseBody,
-  });
-  vi.stubGlobal('fetch', fn);
-  return fn;
+  function makeRequest<T>(executor: () => T, onErr?: (err: unknown) => void): IDBRequest<T> {
+    const req: {
+      result: T | undefined;
+      error: DOMException | null;
+      onsuccess: ((ev: Event) => void) | null;
+      onerror: ((ev: Event) => void) | null;
+    } = {
+      result: undefined,
+      error: null,
+      onsuccess: null,
+      onerror: null,
+    };
+    queueMicrotask(() => {
+      try {
+        req.result = executor();
+        req.onsuccess?.({ target: req } as unknown as Event);
+      } catch (err) {
+        req.error = err as DOMException;
+        onErr?.(err);
+        req.onerror?.({ target: req } as unknown as Event);
+      }
+    });
+    return req as unknown as IDBRequest<T>;
+  }
+
+  function makeDbHandle(entry: {
+    version: number;
+    stores: Map<string, Map<string, unknown>>;
+    keyPaths: Map<string, string | undefined>;
+  }) {
+    const db = {
+      name: COLLECTION_DB_NAME,
+      version: entry.version,
+      objectStoreNames: {
+        contains: (name: string) => entry.stores.has(name),
+      },
+      createObjectStore: (name: string, options?: IDBObjectStoreParameters) => {
+        if (!entry.stores.has(name)) {
+          entry.stores.set(name, new Map());
+        }
+        entry.keyPaths.set(name, typeof options?.keyPath === 'string' ? options.keyPath : undefined);
+        return {} as IDBObjectStore;
+      },
+      transaction: (storeNames: string | string[]) => {
+        const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+        const tx: {
+          error: DOMException | null;
+          oncomplete: (() => void) | null;
+          onerror: (() => void) | null;
+          onabort: (() => void) | null;
+          objectStore: (name: string) => IDBObjectStore;
+          _pending: number;
+          _finished: boolean;
+          _done: () => void;
+        } = {
+          error: null,
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          _pending: 0,
+          _finished: false,
+          _done() {
+            if (tx._pending === 0 && !tx._finished) {
+              tx._finished = true;
+              queueMicrotask(() => {
+                if (tx.error) tx.onerror?.();
+                else tx.oncomplete?.();
+              });
+            }
+          },
+          objectStore(name: string) {
+            if (!names.includes(name) || !entry.stores.has(name)) {
+              throw new Error(`Object store "${name}" not found in transaction`);
+            }
+            const store = entry.stores.get(name)!;
+            const track = <T>(fn: () => T) => {
+              tx._pending++;
+              const req = makeRequest(fn, (err) => {
+                tx.error = err as DOMException;
+              });
+              const origSuccess = req.onsuccess;
+              void origSuccess;
+              queueMicrotask(() => {
+                tx._pending--;
+                tx._done();
+              });
+              return req;
+            };
+            return {
+              get: (key: string) =>
+                track(() => {
+                  const val = store.get(key);
+                  return val === undefined ? undefined : structuredClone(val);
+                }),
+              getAll: () =>
+                track(() =>
+                  Array.from(store.values()).map((v) => structuredClone(v)),
+                ),
+              put: (value: unknown, key?: string) =>
+                track(() => {
+                  const kp = entry.keyPaths.get(name);
+                  const k = key ?? (kp ? String((value as Record<string, unknown>)[kp]) : undefined);
+                  if (k === undefined) throw new Error(`Missing key for store "${name}"`);
+                  store.set(k, structuredClone(value));
+                  return k;
+                }),
+              clear: () =>
+                track(() => {
+                  store.clear();
+                  return undefined;
+                }),
+            } as unknown as IDBObjectStore;
+          },
+        };
+        queueMicrotask(() => tx._done());
+        return tx as unknown as IDBTransaction;
+      },
+      close: () => {},
+    };
+    return db as unknown as IDBDatabase;
+  }
+
+  return {
+    open(name: string, version?: number) {
+      const req: {
+        result: IDBDatabase | undefined;
+        error: DOMException | null;
+        onsuccess: ((ev: Event) => void) | null;
+        onerror: ((ev: Event) => void) | null;
+        onupgradeneeded: ((ev: IDBVersionChangeEvent) => void) | null;
+      } = {
+        result: undefined,
+        error: null,
+        onsuccess: null,
+        onerror: null,
+        onupgradeneeded: null,
+      };
+      queueMicrotask(() => {
+        const existing = databases.get(name);
+        const targetVersion = version ?? existing?.version ?? 1;
+        const needsUpgrade = !existing || existing.version < targetVersion;
+        const entry = existing ?? { version: targetVersion, stores: new Map(), keyPaths: new Map() };
+        entry.version = targetVersion;
+        databases.set(name, entry);
+        const db = makeDbHandle(entry);
+        req.result = db;
+        if (needsUpgrade) {
+          req.onupgradeneeded?.({ target: req } as unknown as IDBVersionChangeEvent);
+        }
+        req.onsuccess?.({ target: req } as unknown as Event);
+      });
+      return req as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
 }
 
-describe('CollectionService', () => {
-  describe('HTTP backend calls', () => {
-    it('loads the full collection from GET /api/collection', async () => {
-      const payload = {
-        titles: SEED_TITLES.slice(0, 2),
-        lists: SEED_LISTS.slice(0, 1),
-        shelves: DEFAULT_SHELVES.slice(0, 2),
-      };
-      const fetchMock = mockFetch(payload);
+describe('CollectionService (IndexedDB)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', createMemoryIndexedDB());
+  });
 
-      const state = await CollectionService.loadAll();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/collection',
-        expect.objectContaining({ headers: {} }),
-      );
-      expect(state).toEqual(payload);
+  it('seeds an empty IndexedDB on first load preserving legacy seed List IDs', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const state = await CollectionService.loadAll();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(state.titles).toEqual(SEED_TITLES);
+    expect(state.lists).toEqual(SEED_LISTS);
+    expect(state.shelves).toEqual(DEFAULT_SHELVES);
+    expect(state.lists.map((l) => l.id)).toContain('shelf-favorites');
+  });
+
+  it('creates a dedicated safetySnapshots object store during database open', async () => {
+    const db = await openCollectionDb(COLLECTION_DB_NAME, COLLECTION_DB_VERSION);
+    expect(db.objectStoreNames.contains(SAFETY_SNAPSHOTS_STORE)).toBe(true);
+    db.close();
+  });
+
+  it('persists titles, lists, and shelves across reloads in order', async () => {
+    await CollectionService.loadAll();
+
+    const customTitles: Title[] = [
+      structuredClone(SEED_TITLES[1]),
+      structuredClone(SEED_TITLES[0]),
+    ];
+    const customLists: List[] = [
+      { id: 'list-b', name: 'Second', color: '#222222' },
+      { id: 'list-a', name: 'First', color: '#111111' },
+    ];
+    const customShelves = ['Top Shelf', 'Bottom Bin'];
+
+    await CollectionService.saveTitles(customTitles);
+    await CollectionService.saveLists(customLists);
+    await CollectionService.saveShelves(customShelves);
+
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reloaded.titles).toEqual(customTitles);
+    expect(reloaded.lists).toEqual(customLists);
+    expect(reloaded.shelves).toEqual(customShelves);
+  });
+
+  it('does not re-seed when all titles and lists are intentionally cleared', async () => {
+    await CollectionService.loadAll();
+    await CollectionService.saveTitles([]);
+    await CollectionService.saveLists([]);
+    await CollectionService.saveShelves([]);
+
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reloaded.titles).toEqual([]);
+    expect(reloaded.lists).toEqual([]);
+    expect(reloaded.shelves).toEqual([]);
+  });
+
+  it('resets the collection back to seed data in IndexedDB', async () => {
+    await CollectionService.saveTitles([structuredClone(SEED_TITLES[0])]);
+    await CollectionService.saveLists([]);
+    await CollectionService.saveShelves(['Only Shelf']);
+
+    const reset = await CollectionService.resetToSeed();
+    const reloaded = await CollectionService.loadAll();
+
+    expect(reset).toEqual({
+      titles: SEED_TITLES,
+      lists: SEED_LISTS,
+      shelves: DEFAULT_SHELVES,
     });
+    expect(reloaded).toEqual(reset);
+  });
 
-    it('saves titles via PUT /api/titles', async () => {
-      const customTitles: Title[] = [structuredClone(SEED_TITLES[0])];
-      const fetchMock = mockFetch(customTitles);
+  it('rejects cleanly when IndexedDB is unavailable', async () => {
+    vi.stubGlobal('indexedDB', undefined);
 
-      const saved = await CollectionService.saveTitles(customTitles);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/titles', {
-        method: 'PUT',
-        body: JSON.stringify(customTitles),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customTitles);
-    });
-
-    it('saves lists via PUT /api/lists', async () => {
-      const customLists: List[] = [{ id: 'list-1', name: 'Favorites', color: '#111111' }];
-      const fetchMock = mockFetch(customLists);
-
-      const saved = await CollectionService.saveLists(customLists);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/lists', {
-        method: 'PUT',
-        body: JSON.stringify(customLists),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customLists);
-    });
-
-    it('saves shelves via PUT /api/shelves', async () => {
-      const customShelves = ['Top Shelf', 'Bottom Bin'];
-      const fetchMock = mockFetch(customShelves);
-
-      const saved = await CollectionService.saveShelves(customShelves);
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/shelves', {
-        method: 'PUT',
-        body: JSON.stringify(customShelves),
-        headers: { 'Content-Type': 'application/json' },
-      });
-      expect(saved).toEqual(customShelves);
-    });
-
-    it('resets collection via POST /api/reset', async () => {
-      const seedPayload = {
-        titles: SEED_TITLES,
-        lists: SEED_LISTS,
-        shelves: DEFAULT_SHELVES,
-      };
-      const fetchMock = mockFetch(seedPayload);
-
-      const reset = await CollectionService.resetToSeed();
-
-      expect(fetchMock).toHaveBeenCalledWith('/api/reset', {
-        method: 'POST',
-        headers: {},
-      });
-      expect(reset).toEqual(seedPayload);
-    });
-
-    it('throws a clear error when the API responds with non-OK status', async () => {
-      mockFetch({ error: 'Boom' }, 500);
-
-      await expect(CollectionService.loadAll()).rejects.toThrow(
-        'API request failed (500) for GET /api/collection',
-      );
-    });
+    await expect(CollectionService.loadAll()).rejects.toThrow(/IndexedDB/i);
   });
 
   describe('factories and ids', () => {
