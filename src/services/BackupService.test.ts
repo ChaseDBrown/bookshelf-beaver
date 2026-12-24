@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_LISTS, SEED_TITLES } from '../data/seed';
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupDocument } from '../domain/backup';
 import { CollectionService, DEFAULT_SHELVES } from './CollectionService';
-import { BackupService } from './BackupService';
+import {
+  BackupDriveAuthExpiredError,
+  BackupService,
+  isDriveAuthExpiredError,
+} from './BackupService';
+import { GoogleDriveService } from './GoogleDriveService';
 import { createMemoryIndexedDB } from './testIndexedDb';
+import { createMemoryStorage } from './testStorage';
 
 function makeJsonFile(content: string, name = 'backup.json'): File {
   return new File([content], name, { type: 'application/json' });
@@ -147,5 +153,161 @@ describe('BackupService (local JSON & Safety Snapshot)', () => {
     expect(recovered.collection.titles).toHaveLength(1);
     expect(recovered.collection.shelves).toEqual(['Shelf One']);
     expect((await CollectionService.loadAll()).shelves).toEqual(['Shelf One']);
+  });
+});
+
+describe('BackupService (Google Drive restore & auth-expiry seam)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', createMemoryIndexedDB());
+    vi.stubGlobal('localStorage', createMemoryStorage());
+    GoogleDriveService.setTokenForTest(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    GoogleDriveService.setTokenForTest(null);
+  });
+
+  it('captures a Safety Snapshot before replacing the collection during a Drive Restore', async () => {
+    await CollectionService.loadAll();
+    GoogleDriveService.setTokenForTest({
+      accessToken: 'tok-valid',
+      expiresAt: Date.now() + 60_000,
+    });
+
+    const driveBackup: BackupDocument = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      createdAt: '2026-03-01T00:00:00.000Z',
+      collection: {
+        titles: [structuredClone(SEED_TITLES[0])],
+        lists: [{ id: 'list-drive', name: 'Drive List', color: '#654321' }],
+        shelves: ['Drive Shelf'],
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(JSON.stringify(driveBackup), { status: 200 }),
+      ),
+    );
+
+    const originalReplace = CollectionService.replaceCollection.bind(CollectionService);
+    const observed: { snapshot: Awaited<ReturnType<typeof BackupService.getLatestSafetySnapshot>> } = {
+      snapshot: null,
+    };
+    vi.spyOn(CollectionService, 'replaceCollection').mockImplementation(async (next) => {
+      observed.snapshot = await BackupService.getLatestSafetySnapshot();
+      return originalReplace(next);
+    });
+
+    const result = await BackupService.restoreDriveBackup('drive-file-1');
+
+    expect(observed.snapshot).not.toBeNull();
+    expect(observed.snapshot?.counts.titles).toBe(SEED_TITLES.length);
+    expect(result.safetySnapshot).toMatch(/^safety-snapshot-.*\.json$/);
+    expect(result.counts).toEqual({
+      titles: 1,
+      holdings: SEED_TITLES[0].holdings.length,
+      lists: 1,
+      shelves: 1,
+    });
+    expect((await CollectionService.loadAll()).shelves).toEqual(['Drive Shelf']);
+  });
+
+  it('does not create a Safety Snapshot or mutate the collection when a Drive Backup is invalid', async () => {
+    await CollectionService.loadAll();
+    GoogleDriveService.setTokenForTest({
+      accessToken: 'tok-valid',
+      expiresAt: Date.now() + 60_000,
+    });
+
+    const replaceSpy = vi.spyOn(CollectionService, 'replaceCollection');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response('{not json', { status: 200 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              format: BACKUP_FORMAT,
+              version: 99,
+              createdAt: '2026-03-01T00:00:00.000Z',
+              collection: { titles: [], lists: [], shelves: [] },
+            }),
+            { status: 200 },
+          ),
+        ),
+    );
+
+    await expect(BackupService.restoreDriveBackup('bad-json')).rejects.toThrow(/valid JSON/i);
+    await expect(BackupService.restoreDriveBackup('bad-version')).rejects.toThrow(/version/i);
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(await BackupService.getLatestSafetySnapshot()).toBeNull();
+    expect((await CollectionService.loadAll()).shelves).toEqual(DEFAULT_SHELVES);
+  });
+
+  it('normalizes Google Drive auth-expiry errors across the BackupService seam', async () => {
+    GoogleDriveService.setTokenForTest({
+      accessToken: 'expired-tok',
+      expiresAt: Date.now() - 1000,
+    });
+
+    let caughtExpired: unknown;
+    try {
+      await BackupService.listDriveFolders('root');
+    } catch (err) {
+      caughtExpired = err;
+    }
+    expect(caughtExpired).toBeInstanceOf(BackupDriveAuthExpiredError);
+    expect(isDriveAuthExpiredError(caughtExpired)).toBe(true);
+
+    // 401 response during Drive Restore
+    GoogleDriveService.setTokenForTest({
+      accessToken: 'revoked-tok',
+      expiresAt: Date.now() + 60_000,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('Unauthorized', { status: 401 })),
+    );
+
+    let caught401: unknown;
+    try {
+      await BackupService.restoreDriveBackup('drive-file-401');
+    } catch (err) {
+      caught401 = err;
+    }
+    expect(caught401).toBeInstanceOf(BackupDriveAuthExpiredError);
+    expect(isDriveAuthExpiredError(caught401)).toBe(true);
+
+    // Non-auth errors are not normalized to auth-expiry
+    GoogleDriveService.setTokenForTest({
+      accessToken: 'valid-tok',
+      expiresAt: Date.now() + 60_000,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'Server error' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    let caught500: unknown;
+    try {
+      await BackupService.listDriveFolders('root');
+    } catch (err) {
+      caught500 = err;
+    }
+    expect(caught500).toBeInstanceOf(Error);
+    expect(isDriveAuthExpiredError(caught500)).toBe(false);
+    expect(isDriveAuthExpiredError(new Error('other'))).toBe(false);
   });
 });
