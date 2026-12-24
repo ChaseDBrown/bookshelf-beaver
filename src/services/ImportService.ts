@@ -168,7 +168,7 @@ function parseSeasonsToken(raw: string | undefined): {
 
 const LIST_COLUMN_NAMES = new Set(['tag', 'tags', 'label', 'labels', 'list', 'lists']);
 
-function parseListNames(values: Array<string | undefined>): string[] | undefined {
+function splitUniqueTokens(values: Array<string | undefined>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of values) {
@@ -182,6 +182,11 @@ function parseListNames(values: Array<string | undefined>): string[] | undefined
       result.push(trimmed);
     }
   }
+  return result;
+}
+
+function parseListNames(values: Array<string | undefined>): string[] | undefined {
+  const result = splitUniqueTokens(values);
   return result.length > 0 ? result : undefined;
 }
 
@@ -214,18 +219,7 @@ const DIGITAL_PLATFORM_KEYWORDS = [
 ];
 
 function parseFormats(raw: string | undefined): string[] {
-  if (!raw || !raw.trim()) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const part of raw.split(/[;,]/)) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(trimmed);
-  }
-  return result;
+  return splitUniqueTokens([raw]);
 }
 
 function parseDigitalSources(raw: string | undefined): string[] {
