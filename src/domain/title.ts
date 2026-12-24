@@ -232,3 +232,45 @@ export function assembleTitle(input: AssembleTitleInput): Title {
     addedAt: now,
   };
 }
+
+export function expandAllSeasonsHoldings(
+  holdings: Holding[],
+  totalSeasons?: number,
+): Holding[] {
+  if (!totalSeasons || totalSeasons <= 0) return holdings;
+  const all = Array.from({ length: totalSeasons }, (_, i) => i + 1);
+  return holdings.map((h) => (h.allSeasons ? { ...h, ownedSeasons: [...all] } : h));
+}
+
+export function applyCandidateToTitle(
+  title: Title,
+  candidate: MetadataCandidate,
+  now?: string,
+): Title {
+  const holdings =
+    candidate.metadata.mediaType === 'tv'
+      ? expandAllSeasonsHoldings(title.holdings, candidate.metadata.totalSeasons)
+      : title.holdings;
+
+  return {
+    ...title,
+    title: candidate.title,
+    year: candidate.year ?? title.year,
+    coverGradient: candidate.coverGradient,
+    coverAccent: candidate.coverAccent,
+    coverMonogram: candidate.coverMonogram,
+    metadata: candidate.metadata,
+    holdings,
+    match: buildMatchInfo(candidate, { now }),
+  };
+}
+
+export function toggleHoldingSeason(holding: Holding, season: number): Holding {
+  const current = holding.ownedSeasons ?? [];
+  const exists = current.includes(season);
+  const ownedSeasons = exists
+    ? current.filter((s) => s !== season)
+    : [...current, season].sort((a, b) => a - b);
+  const { allSeasons: _cleared, ...rest } = holding;
+  return { ...rest, ownedSeasons };
+}

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEED_TITLES } from '../data/seed';
-import { getCombinedOwnedSeasons, type ImportDraftRow, type ImportSourceKind } from '../domain/types';
+import { SEED_LISTS, SEED_TITLES } from '../data/seed';
+import {
+  LIST_COLORS,
+  getCombinedOwnedSeasons,
+  type ImportDraftRow,
+  type ImportSourceKind,
+} from '../domain/types';
 import { IMPORT_SOURCE_PRESETS, ImportService } from './ImportService';
 import { SettingsService } from './SettingsService';
 import { createMemoryStorage } from './testStorage';
@@ -74,6 +79,23 @@ describe('ImportService', () => {
       expect(rows[0].autoMatchCandidate?.title).toBe('Hollow Knight');
     });
 
+    it('combines non-empty values from multiple note and comment columns with " | "', () => {
+      const csv = [
+        'title,type,format,Note,Notes,Additional Notes,Comment,Comments',
+        'Heat,movie,4K Blu-ray,Slipcover,Steelbook,Signed copy,Bought used,Great transfer',
+        'Dune,movie,4K Blu-ray,,First pressing,   ,Gift,',
+        'Arrival,movie,Blu-ray, , , , , ',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(3);
+      expect(rows[0].notes).toBe(
+        'Slipcover | Steelbook | Signed copy | Bought used | Great transfer',
+      );
+      expect(rows[1].notes).toBe('First pressing | Gift');
+      expect(rows[2].notes).toBeUndefined();
+    });
+
     it('infers physical vs. digital from kind column and platform/format keywords', () => {
       const csv = [
         'title,type,format',
@@ -113,6 +135,33 @@ describe('ImportService', () => {
 
       expect(rows[4].mediaType).toBe('movie');
       expect(rows[4].ownedSeasons).toBeUndefined();
+    });
+
+    it('parses allSeasons tokens (all, complete, complete series, full, full series) case-insensitively', () => {
+      const csv = [
+        'title,type,format,seasons',
+        'Show A,tv,Blu-ray,all',
+        'Show B,tv,Blu-ray,COMPLETE',
+        'Show C,tv,DVD,Complete Series',
+        'Show D,tv,Blu-ray,full',
+        'Show E,tv,Blu-ray,Full   Series',
+        'Show F,tv,Blu-ray,"1-2, all"',
+        'Movie G,movie,Blu-ray,Complete Series',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(7);
+
+      for (let i = 0; i < 5; i++) {
+        expect(rows[i].allSeasons).toBe(true);
+        expect(rows[i].ownedSeasons).toBeUndefined();
+      }
+
+      expect(rows[5].allSeasons).toBe(true);
+      expect(rows[5].ownedSeasons).toEqual([1, 2]);
+
+      expect(rows[6].mediaType).toBe('movie');
+      expect(rows[6].allSeasons).toBeUndefined();
     });
 
     it('skips blank lines and rows with empty titles', () => {
@@ -686,6 +735,250 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], [rows[1]]);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('unmatched');
+    });
+
+    it('expands allSeasons on commit when a TV match provides totalSeasons > 0', () => {
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-all-matched',
+          mediaType: 'tv',
+          title: 'Matched Show',
+          year: 2018,
+          holdingKind: 'physical',
+          platformOrFormat: 'Blu-ray Box Set',
+          allSeasons: true,
+          resolution: 'create_new',
+          autoMatchCandidate: {
+            externalId: 'tmdb-tv-999',
+            source: 'TMDB',
+            mediaType: 'tv',
+            title: 'Matched Show',
+            year: 2018,
+            confidence: 0.95,
+            subtitle: 'TV Series · 4 seasons',
+            coverGradient: 'linear-gradient(155deg, #000 0%, #111 100%)',
+            coverAccent: '#fff',
+            coverMonogram: 'MS',
+            metadata: {
+              mediaType: 'tv',
+              creator: 'Creator',
+              cast: [],
+              totalSeasons: 4,
+              status: 'Ended',
+              genres: ['Drama'],
+              synopsis: 'Test show.',
+            },
+          },
+        },
+        {
+          id: 'imp-all-unmatched',
+          mediaType: 'tv',
+          title: 'Unmatched Show',
+          year: 2020,
+          holdingKind: 'physical',
+          platformOrFormat: 'DVD',
+          allSeasons: true,
+          resolution: 'create_new',
+        },
+      ];
+
+      const result = ImportService.commitImport([], rows);
+      const matched = result.titles.find((t) => t.title === 'Matched Show');
+      const unmatched = result.titles.find((t) => t.title === 'Unmatched Show');
+
+      expect(matched?.holdings[0].allSeasons).toBe(true);
+      expect(matched?.holdings[0].ownedSeasons).toEqual([1, 2, 3, 4]);
+      expect(getCombinedOwnedSeasons(matched!)).toEqual([1, 2, 3, 4]);
+
+      expect(unmatched?.holdings[0].allSeasons).toBe(true);
+      expect(unmatched?.holdings[0].ownedSeasons).toBeUndefined();
+    });
+
+    it('expands allSeasons when attaching a holding to an existing matched TV Title', () => {
+      const existingTv = SEED_TITLES.find((t) => t.mediaType === 'tv' && t.match.status === 'matched');
+      expect(existingTv).toBeDefined();
+      const totalSeasons =
+        existingTv!.metadata.mediaType === 'tv' ? existingTv!.metadata.totalSeasons : 0;
+      expect(totalSeasons).toBeGreaterThan(0);
+
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-attach-all',
+          mediaType: 'tv',
+          title: existingTv!.title,
+          holdingKind: 'physical',
+          platformOrFormat: 'Complete Series Box Set',
+          allSeasons: true,
+          existingTitleId: existingTv!.id,
+          existingTitleName: existingTv!.title,
+          resolution: 'attach_holding',
+        },
+      ];
+
+      const result = ImportService.commitImport([existingTv!], rows);
+      const updated = result.titles.find((t) => t.id === existingTv!.id)!;
+      const attached = updated.holdings[updated.holdings.length - 1];
+      expect(attached.allSeasons).toBe(true);
+      expect(attached.ownedSeasons).toEqual(
+        Array.from({ length: totalSeasons }, (_, i) => i + 1),
+      );
+    });
+  });
+
+  describe('CSV tags, labels, and lists as Lists', () => {
+    const csvPresets: { kind: ImportSourceKind; extraHeader: string; extraRow: string }[] = [
+      { kind: 'movies_tv_csv', extraHeader: 'type,format', extraRow: 'movie,Blu-ray' },
+      { kind: 'books_csv', extraHeader: 'author,format', extraRow: 'Jane Doe,Hardcover' },
+      { kind: 'comics_csv', extraHeader: 'writer,format', extraRow: 'Scott Snyder,TPB' },
+      { kind: 'games_csv', extraHeader: 'platform,kind', extraRow: 'Switch,physical' },
+    ];
+
+    it('recognizes tag, tags, label, labels, list, and lists headers (case-insensitive) across all CSV presets', () => {
+      const matchingHeaders = ['tag', 'Tag', 'tags', 'TAGS', 'label', 'Label', 'labels', 'list', 'List', 'lists', 'Lists'];
+
+      for (const preset of csvPresets) {
+        for (const header of matchingHeaders) {
+          const csv = [
+            `title,${preset.extraHeader},${header}`,
+            `Example Title,${preset.extraRow},Favorites`,
+          ].join('\n');
+
+          const rows = ImportService.parseCsvText(preset.kind, csv, []);
+          expect(rows, `${preset.kind} with "${header}"`).toHaveLength(1);
+          expect(rows[0].listNames, `${preset.kind} with "${header}"`).toEqual(['Favorites']);
+        }
+      }
+    });
+
+    it('does not match unrelated headers like playlist or catalog', () => {
+      const csv = [
+        'title,type,format,playlist,catalog,tagline,labeled,listing',
+        'Arrival,movie,Blu-ray,Weekend,Main2026,Great movie,yes,1',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].listNames).toBeUndefined();
+    });
+
+    it('splits values on commas and semicolons, trims whitespace, deduplicates case-insensitively, and unions across multiple matching columns', () => {
+      const csv = [
+        'title,type,format,Tags,Labels,List',
+        'Arrival,movie,Blu-ray,"Sci-Fi, Favorites; Award Winner","favorites; Comfort Watch","SCI-FI,  , ; Rewatch"',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].listNames).toEqual([
+        'Sci-Fi',
+        'Favorites',
+        'Award Winner',
+        'Comfort Watch',
+        'Rewatch',
+      ]);
+    });
+
+    it('leaves listNames undefined when matching columns are empty or only delimiters', () => {
+      const csv = [
+        'title,type,format,tags,lists',
+        'Arrival,movie,Blu-ray," , ; ",""',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].listNames).toBeUndefined();
+    });
+
+    it('matches existing Lists case-insensitively, creates missing Lists with rotating colors, and skips unused Lists from skipped rows', () => {
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-1',
+          mediaType: 'movie',
+          title: 'Arrival',
+          holdingKind: 'physical',
+          platformOrFormat: '4K Blu-ray',
+          listNames: ['all-time favorites', 'Sci-Fi Classics', 'Steelbooks'],
+          resolution: 'create_new',
+        },
+        {
+          id: 'imp-2',
+          mediaType: 'movie',
+          title: 'Ex Machina',
+          holdingKind: 'digital',
+          platformOrFormat: 'Apple TV',
+          listNames: ['sci-fi classics', 'Director Picks'],
+          resolution: 'create_new',
+        },
+        {
+          id: 'imp-3',
+          mediaType: 'movie',
+          title: 'Skipped Film',
+          holdingKind: 'digital',
+          platformOrFormat: 'Apple TV',
+          listNames: ['Should Not Be Created'],
+          resolution: 'skip',
+        },
+      ];
+
+      const listsBefore = SEED_LISTS.length;
+      const result = ImportService.commitImport([], rows, SEED_LISTS);
+
+      expect(result.created).toBe(2);
+      expect(result.skipped).toBe(1);
+      // Original list array is not mutated
+      expect(SEED_LISTS).toHaveLength(listsBefore);
+
+      // 3 new lists created: Sci-Fi Classics, Steelbooks, Director Picks
+      expect(result.lists).toHaveLength(listsBefore + 3);
+
+      const sciFi = result.lists.find((l) => l.name === 'Sci-Fi Classics')!;
+      const steelbooks = result.lists.find((l) => l.name === 'Steelbooks')!;
+      const directorPicks = result.lists.find((l) => l.name === 'Director Picks')!;
+      expect(sciFi).toBeDefined();
+      expect(steelbooks).toBeDefined();
+      expect(directorPicks).toBeDefined();
+      expect(result.lists.some((l) => l.name === 'Should Not Be Created')).toBe(false);
+
+      // Rotating colors from LIST_COLORS based on index
+      expect(sciFi.color).toBe(LIST_COLORS[listsBefore % LIST_COLORS.length]);
+      expect(steelbooks.color).toBe(LIST_COLORS[(listsBefore + 1) % LIST_COLORS.length]);
+      expect(directorPicks.color).toBe(LIST_COLORS[(listsBefore + 2) % LIST_COLORS.length]);
+
+      const arrival = result.titles.find((t) => t.title === 'Arrival')!;
+      expect(arrival.listIds).toEqual(['shelf-favorites', sciFi.id, steelbooks.id]);
+
+      const exMachina = result.titles.find((t) => t.title === 'Ex Machina')!;
+      expect(exMachina.listIds).toEqual([sciFi.id, directorPicks.id]);
+    });
+
+    it('unions imported listIds onto existing Titles on attach_holding without dropping existing listIds', () => {
+      const target = SEED_TITLES.find((t) => t.id === 'title-dune-p2')!;
+      const existingListIds = [...target.listIds];
+
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'imp-merge',
+          mediaType: 'movie',
+          title: 'Dune: Part Two',
+          holdingKind: 'digital',
+          platformOrFormat: 'Prime Video',
+          listNames: ['all-time favorites', 'up next', 'Desert Epics'],
+          existingTitleId: target.id,
+          existingTitleName: target.title,
+          resolution: 'attach_holding',
+        },
+      ];
+
+      const result = ImportService.commitImport(SEED_TITLES, rows, SEED_LISTS);
+      expect(result.merged).toBe(1);
+
+      const desertEpics = result.lists.find((l) => l.name === 'Desert Epics')!;
+      expect(desertEpics).toBeDefined();
+
+      const updated = result.titles.find((t) => t.id === target.id)!;
+      expect(updated.listIds).toEqual([...existingListIds, 'shelf-up-next', desertEpics.id]);
+      // Original target is untouched
+      expect(target.listIds).toEqual(existingListIds);
     });
   });
 });

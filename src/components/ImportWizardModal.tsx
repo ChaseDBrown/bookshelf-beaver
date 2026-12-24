@@ -17,6 +17,7 @@ import {
   formatSeasonRanges,
   type ImportDraftRow,
   type ImportSourceKind,
+  type List,
   type MergeResolution,
   type Title,
 } from '../domain/types';
@@ -31,12 +32,14 @@ function getSourceIcon(kind: ImportSourceKind) {
 
 export function ImportWizardModal({
   existingTitles,
+  existingLists,
   onClose,
   onCommit,
 }: {
   existingTitles: Title[];
+  existingLists: List[];
   onClose: () => void;
-  onCommit: (nextTitles: Title[], summary: string) => void;
+  onCommit: (nextTitles: Title[], nextLists: List[], summary: string) => void;
 }) {
   const { titleId, dialogRef } = useModalDialog(onClose);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -111,15 +114,19 @@ export function ImportWizardModal({
   ).length;
 
   const handleCommit = () => {
-    const { titles: nextTitles, created, merged } = ImportService.commitImport(
-      existingTitles,
-      rows,
-    );
+    const {
+      titles: nextTitles,
+      lists: nextLists,
+      created,
+      merged,
+    } = ImportService.commitImport(existingTitles, rows, existingLists);
+    const createdLists = nextLists.length - existingLists.length;
+    const summary =
+      createdLists > 0
+        ? `Imported ${created} new Title${created === 1 ? '' : 's'}, merged ${merged} Holding${merged === 1 ? '' : 's'}, and created ${createdLists} new List${createdLists === 1 ? '' : 's'}`
+        : `Imported ${created} new Title${created === 1 ? '' : 's'} and merged ${merged} Holding${merged === 1 ? '' : 's'}`;
 
-    onCommit(
-      nextTitles,
-      `Imported ${created} new Title${created === 1 ? '' : 's'} and merged ${merged} Holding${merged === 1 ? '' : 's'}`,
-    );
+    onCommit(nextTitles, nextLists, summary);
     onClose();
   };
 
@@ -329,7 +336,12 @@ export function ImportWizardModal({
                       {rows.map((row) => (
                         <tr key={row.id} style={{ cursor: 'default' }}>
                           <td>
-                            <div style={{ fontWeight: 600 }}>{row.title}</div>
+                            <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span>{row.title}</span>
+                              {row.allSeasons && (
+                                <span className="badge badge-accent">Complete Series</span>
+                              )}
+                            </div>
                             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                               {MEDIA_TYPE_META[row.mediaType].singular}
                               {row.year ? ` · ${row.year}` : ''}
@@ -339,6 +351,15 @@ export function ImportWizardModal({
                                 : ''}
                               {row.trackCountHint ? ` · ${row.trackCountHint} tracks` : ''}
                             </div>
+                            {row.listNames && row.listNames.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                                {row.listNames.map((name) => (
+                                  <span key={name} className="badge badge-neutral">
+                                    {name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </td>
                           <td>
                             <span

@@ -1,9 +1,11 @@
 import {
+  LIST_COLORS,
   parseIssueRange,
   type Holding,
   type HoldingKind,
   type ImportDraftRow,
   type ImportSourceKind,
+  type List,
   type MediaType,
   type Title,
   type Track,
@@ -11,12 +13,13 @@ import {
 import { IMPORT_SAMPLE_PRESETS } from '../data/importPresets';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import { findBestMatch } from '../domain/metadata';
-import { assembleTitle } from '../domain/title';
+import { assembleTitle, expandAllSeasonsHoldings } from '../domain/title';
 import { generateId } from './id';
 import { SettingsService } from './SettingsService';
 
 export interface ImportCommitResult {
   titles: Title[];
+  lists: List[];
   created: number;
   merged: number;
   skipped: number;
@@ -114,11 +117,28 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
   },
 ];
 
-function parseSeasonsToken(raw: string | undefined): number[] | undefined {
-  if (!raw || !raw.trim()) return undefined;
+const ALL_SEASONS_TOKENS = new Set([
+  'all',
+  'complete',
+  'complete series',
+  'full',
+  'full series',
+]);
+
+function parseSeasonsToken(raw: string | undefined): {
+  ownedSeasons?: number[];
+  allSeasons?: boolean;
+} {
+  if (!raw || !raw.trim()) return {};
   const set = new Set<number>();
+  let allSeasons = false;
   const parts = raw.split(/[;,]/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
+    const normalized = part.toLowerCase().replace(/\s+/g, ' ');
+    if (ALL_SEASONS_TOKENS.has(normalized)) {
+      allSeasons = true;
+      continue;
+    }
     const cleaned = part.replace(/^s/i, '');
     const range = cleaned.match(/^(\d+)\s*[-–]\s*s?(\d+)$/i);
     if (range) {
@@ -132,7 +152,38 @@ function parseSeasonsToken(raw: string | undefined): number[] | undefined {
       if (n > 0) set.add(n);
     }
   }
-  return set.size > 0 ? Array.from(set).sort((a, b) => a - b) : undefined;
+  return {
+    ...(set.size > 0 ? { ownedSeasons: Array.from(set).sort((a, b) => a - b) } : {}),
+    ...(allSeasons ? { allSeasons: true } : {}),
+  };
+}
+
+const LIST_COLUMN_NAMES = new Set(['tag', 'tags', 'label', 'labels', 'list', 'lists']);
+
+function parseListNames(values: Array<string | undefined>): string[] | undefined {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    if (!raw) continue;
+    for (const part of raw.split(/[,;]/)) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+function unionListIds(existing: string[], incoming: string[]): string[] {
+  if (incoming.length === 0) return existing;
+  const next = [...existing];
+  for (const id of incoming) {
+    if (!next.includes(id)) next.push(id);
+  }
+  return next;
 }
 
 function parseDigitalSources(raw: string | undefined): string[] {
@@ -489,7 +540,20 @@ export const ImportService = {
     const issuesIdx = idx(['issue']);
     const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
     const publisherIdx = idx(['publisher', 'imprint']);
-    const notesIdx = idx(['note', 'comment']);
+    const NOTE_HEADER_NAMES = new Set([
+      'note',
+      'notes',
+      'additional notes',
+      'comment',
+      'comments',
+    ]);
+    const notesIndices = headers.reduce<number[]>((acc, h, i) => {
+      if (NOTE_HEADER_NAMES.has(h.trim())) acc.push(i);
+      return acc;
+    }, []);
+    const listIdxs = headers
+      .map((h, i) => (LIST_COLUMN_NAMES.has(h) ? i : -1))
+      .filter((i) => i >= 0);
 
     const rows: Omit<
       ImportDraftRow,
@@ -519,16 +583,26 @@ export const ImportService = {
       const digitalSources =
         digitalSourceIdx >= 0 ? parseDigitalSources(cols[digitalSourceIdx]) : [];
 
+      const parsedSeasons =
+        mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : {};
       const parsedIssues =
         mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
+      const listNames =
+        listIdxs.length > 0 ? parseListNames(listIdxs.map((idx) => cols[idx])) : undefined;
       const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
+      const noteParts = notesIndices
+        .map((nIdx) => cols[nIdx]?.trim())
+        .filter((val): val is string => Boolean(val));
+      const notes = noteParts.length > 0 ? noteParts.join(' | ') : undefined;
       const sharedFields = {
         mediaType,
         title,
         year: yearVal && Number.isFinite(yearVal) ? yearVal : undefined,
-        notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
-        ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
+        notes,
+        ownedSeasons: parsedSeasons.ownedSeasons,
+        ...(parsedSeasons.allSeasons ? { allSeasons: true } : {}),
         ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
+        listNames,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
         publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
       };
@@ -649,8 +723,42 @@ export const ImportService = {
     return attachDuplicateDetection(rows, existingTitles);
   },
 
-  commitImport(existingTitles: Title[], rows: ImportDraftRow[]): ImportCommitResult {
+  commitImport(
+    existingTitles: Title[],
+    rows: ImportDraftRow[],
+    existingLists: List[] = [],
+  ): ImportCommitResult {
     const nextTitles = [...existingTitles];
+    const nextLists = [...existingLists];
+    const listIdByLowerName = new Map<string, string>();
+    for (const list of nextLists) {
+      listIdByLowerName.set(list.name.trim().toLowerCase(), list.id);
+    }
+
+    const resolveListIds = (names: string[] | undefined): string[] => {
+      if (!names || names.length === 0) return [];
+      const resolved: string[] = [];
+      for (const raw of names) {
+        const name = raw.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        let id = listIdByLowerName.get(key);
+        if (!id) {
+          const color = LIST_COLORS[nextLists.length % LIST_COLORS.length];
+          const createdList: List = {
+            id: generateId('list'),
+            name,
+            color,
+          };
+          nextLists.push(createdList);
+          listIdByLowerName.set(key, createdList.id);
+          id = createdList.id;
+        }
+        if (!resolved.includes(id)) resolved.push(id);
+      }
+      return resolved;
+    };
+
     const createdByKey = new Map<string, string>();
     let created = 0;
     let merged = 0;
@@ -662,12 +770,15 @@ export const ImportService = {
         continue;
       }
 
+      const importedListIds = resolveListIds(row.listNames);
+
       const holding: Holding = {
         id: generateId('h'),
         kind: row.holdingKind,
         platformOrFormat: row.platformOrFormat,
         notes: row.notes,
         ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
+        ...(row.allSeasons ? { allSeasons: true } : {}),
         ownedIssues: row.ownedIssues ? [...row.ownedIssues] : undefined,
         acquiredAt: new Date().toISOString().slice(0, 10),
       };
@@ -676,9 +787,16 @@ export const ImportService = {
         const idx = nextTitles.findIndex((t) => t.id === row.existingTitleId);
         if (idx >= 0) {
           const existing = nextTitles[idx];
+          const [expandedHolding] =
+            existing.match.status !== 'unmatched' &&
+            existing.metadata.mediaType === 'tv' &&
+            existing.metadata.totalSeasons > 0
+              ? expandAllSeasonsHoldings([holding], existing.metadata.totalSeasons)
+              : [holding];
           nextTitles[idx] = {
             ...existing,
-            holdings: [...existing.holdings, holding],
+            holdings: [...existing.holdings, expandedHolding],
+            listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
           continue;
@@ -691,21 +809,35 @@ export const ImportService = {
         const idx = nextTitles.findIndex((t) => t.id === batchTitleId);
         if (idx >= 0) {
           const existing = nextTitles[idx];
+          const [expandedHolding] =
+            existing.match.status !== 'unmatched' &&
+            existing.metadata.mediaType === 'tv' &&
+            existing.metadata.totalSeasons > 0
+              ? expandAllSeasonsHoldings([holding], existing.metadata.totalSeasons)
+              : [holding];
           nextTitles[idx] = {
             ...existing,
-            holdings: [...existing.holdings, holding],
+            holdings: [...existing.holdings, expandedHolding],
+            listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
           continue;
         }
       }
 
+      const newHoldings =
+        row.autoMatchCandidate?.metadata.mediaType === 'tv' &&
+        row.autoMatchCandidate.metadata.totalSeasons > 0
+          ? expandAllSeasonsHoldings([holding], row.autoMatchCandidate.metadata.totalSeasons)
+          : [holding];
+
       const newTitle = assembleTitle({
         id: generateId('title'),
         mediaType: row.mediaType,
         title: row.title,
         year: row.year,
-        holdings: [holding],
+        holdings: newHoldings,
+        listIds: importedListIds,
         candidate: row.autoMatchCandidate,
         confidenceThreshold: 0.85,
         metadataHints: {
@@ -725,6 +857,7 @@ export const ImportService = {
 
     return {
       titles: nextTitles,
+      lists: nextLists,
       created,
       merged,
       skipped,
