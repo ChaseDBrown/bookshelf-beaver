@@ -16,8 +16,11 @@ export type ActiveNav =
 export type OwnershipFilter = 'all' | 'physical' | 'digital' | 'both';
 export type MatchFilter = 'all' | MatchStatus | 'needs_attention';
 
-export type SortField = 'default' | 'title' | 'year' | 'creator' | 'type' | 'match';
-export type SortDirection = 'asc' | 'desc';
+export const SORT_FIELDS = ['default', 'title', 'year', 'creator', 'type', 'match'] as const;
+export type SortField = (typeof SORT_FIELDS)[number];
+
+export const SORT_DIRECTIONS = ['asc', 'desc'] as const;
+export type SortDirection = (typeof SORT_DIRECTIONS)[number];
 
 export interface SortPreference {
   field: SortField;

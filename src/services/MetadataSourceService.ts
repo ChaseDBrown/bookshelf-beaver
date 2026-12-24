@@ -38,20 +38,23 @@ async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Pro
   }
 }
 
+const DISABLED_FALLBACK_NOTICE =
+  'Simulated/fallback matches are disabled, so no fallback results were returned.';
+
 function fallbackResponse(
   source: MetadataSourceName,
   query: string,
   mediaType: MediaType | undefined,
   enabledNotice?: string,
-  disabledNotice?: string,
+  disabledReason?: string,
 ): MetadataSearchResponse {
   if (!SettingsService.isSimulatedMatchesEnabled()) {
     return {
       source,
       mode: 'fallback',
-      notice:
-        disabledNotice ??
-        'Simulated/fallback matches are disabled. Enable them in Settings to browse fallback results.',
+      notice: disabledReason
+        ? `${disabledReason} ${DISABLED_FALLBACK_NOTICE}`
+        : 'Simulated/fallback matches are disabled. Enable them in Settings to browse fallback results.',
       candidates: [],
     };
   }
@@ -87,7 +90,7 @@ async function fetchLiveOrFallback<TPayload>(
       query,
       mediaType,
       `${source} lookup failed (${reason}). Showing fallback results.`,
-      `${source} lookup failed (${reason}). Simulated/fallback matches are disabled, so no fallback results were returned.`,
+      `${source} lookup failed (${reason}).`,
     );
   }
 }
@@ -122,7 +125,7 @@ export const MetadataSourceService = {
         clean,
         mediaType,
         'IGDB requires a server proxy in zero-backend mode. Showing fallback catalog results.',
-        'IGDB requires a server proxy in zero-backend mode. Simulated/fallback matches are disabled, so no fallback results were returned.',
+        'IGDB requires a server proxy in zero-backend mode.',
       );
     }
 
@@ -134,7 +137,7 @@ export const MetadataSourceService = {
           clean,
           mediaType,
           'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
-          'No Comic Vine API key configured. Add one in Settings for live lookups. Simulated/fallback matches are disabled, so no fallback results were returned.',
+          'No Comic Vine API key configured. Add one in Settings for live lookups.',
         );
       }
 
@@ -152,7 +155,7 @@ export const MetadataSourceService = {
           clean,
           mediaType,
           'No TMDB API key configured. Add one in Settings for live Movie & TV lookups — showing fallback results.',
-          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups. Simulated/fallback matches are disabled, so no fallback results were returned.',
+          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups.',
         );
       }
 

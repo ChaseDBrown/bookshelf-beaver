@@ -202,7 +202,7 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
                 </span>
               </label>
 
-              <div className="backup-prompt-body">
+              <div className="settings-action-row">
                 <span className="field-hint">
                   Clear all Titles, Lists, and Shelves and turn off simulated/fallback matches.
                 </span>

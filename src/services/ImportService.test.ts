@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SEED_TITLES } from '../data/seed';
 import { getCombinedOwnedSeasons, type ImportDraftRow, type ImportSourceKind } from '../domain/types';
 import { IMPORT_SOURCE_PRESETS, ImportService } from './ImportService';
@@ -6,6 +6,13 @@ import { SettingsService } from './SettingsService';
 import { createMemoryStorage } from './testStorage';
 
 describe('ImportService', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   describe('IMPORT_SOURCE_PRESETS', () => {
     it('defines presets for all 7 import source kinds', () => {
       const kinds = IMPORT_SOURCE_PRESETS.map((p) => p.kind).sort();
@@ -121,8 +128,16 @@ describe('ImportService', () => {
       expect(rows[0].title).toBe('Arrival');
     });
 
-    it('imports a single digital Holding from source, digital source, digital_source, streaming, or store columns', () => {
-      const headers = ['source', 'digital source', 'digital_source', 'streaming', 'store'];
+    it('imports a single digital Holding from source, digital source, digital_source, digital platform, digital_platform, streaming, or store columns', () => {
+      const headers = [
+        'source',
+        'digital source',
+        'digital_source',
+        'Digital Platform',
+        'digital_platform',
+        'streaming',
+        'store',
+      ];
 
       for (const header of headers) {
         const csv = [
@@ -139,6 +154,27 @@ describe('ImportService', () => {
           holdingKind: 'digital',
           platformOrFormat: 'Vudu',
         });
+      }
+    });
+
+    it('splits physical format and Digital Platform columns regardless of column order', () => {
+      const formatFirst = [
+        'title,type,format,Digital Platform',
+        'Heat,movie,4K UHD Blu-ray,Movies Anywhere; Vudu',
+      ].join('\n');
+
+      const digitalFirst = [
+        'title,type,Digital Platform,format',
+        'Heat,movie,Movies Anywhere / Vudu,4K UHD Blu-ray',
+      ].join('\n');
+
+      for (const csv of [formatFirst, digitalFirst]) {
+        const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+        expect(rows.map((r) => ({ kind: r.holdingKind, platform: r.platformOrFormat }))).toEqual([
+          { kind: 'physical', platform: '4K UHD Blu-ray' },
+          { kind: 'digital', platform: 'Movies Anywhere' },
+          { kind: 'digital', platform: 'Vudu' },
+        ]);
       }
     });
 
@@ -627,12 +663,7 @@ describe('ImportService', () => {
   });
 
   describe('when simulated/fallback matches are disabled', () => {
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
     it('does not attach fallback auto-match candidates during import and leaves created Titles unmatched', () => {
-      vi.stubGlobal('localStorage', createMemoryStorage());
       SettingsService.setSimulatedMatchesEnabled(false);
 
       const csv = [
