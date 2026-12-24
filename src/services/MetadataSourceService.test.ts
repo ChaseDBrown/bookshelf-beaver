@@ -212,6 +212,8 @@ describe('MetadataSourceService (direct browser lookups)', () => {
     });
 
     it('returns a simulated fallback candidate plus capped catalog suggestions for unknown typed queries', async () => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
+
       const types: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
       for (const mediaType of types) {
         const results = await MetadataSourceService.search('Quantum Beaver Odyssey', mediaType);
