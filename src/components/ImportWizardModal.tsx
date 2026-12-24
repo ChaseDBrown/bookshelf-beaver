@@ -133,7 +133,7 @@ export function ImportWizardModal({
             }
           : { status: 'unmatched' },
         holdings: [holding],
-        shelfIds: [],
+        listIds: [],
         metadata:
           cand?.metadata ??
           (row.mediaType === 'movie'

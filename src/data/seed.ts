@@ -1,6 +1,6 @@
-import type { MetadataCandidate, Shelf, Title } from '../domain/types';
+import type { List, MetadataCandidate, Title } from '../domain/types';
 
-export const SEED_SHELVES: Shelf[] = [
+export const SEED_LISTS: List[] = [
   {
     id: 'shelf-favorites',
     name: 'All-Time Favorites',
@@ -47,7 +47,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-1', kind: 'physical', platformOrFormat: '4K Blu-ray', notes: 'Limited Steelbook' },
       { id: 'h-2', kind: 'digital', platformOrFormat: 'Apple TV', notes: 'Redeemed digital code' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-living-room'],
+    listIds: ['shelf-favorites', 'shelf-living-room'],
     metadata: {
       mediaType: 'movie',
       director: 'Denis Villeneuve',
@@ -79,7 +79,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-3', kind: 'physical', platformOrFormat: '4K Blu-ray' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-living-room'],
+    listIds: ['shelf-favorites', 'shelf-living-room'],
     metadata: {
       mediaType: 'movie',
       director: 'Denis Villeneuve',
@@ -112,7 +112,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-4', kind: 'physical', platformOrFormat: 'Blu-ray', notes: 'Studio Ghibli Steelbook' },
       { id: 'h-5', kind: 'digital', platformOrFormat: 'Movies Anywhere' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-cozy'],
+    listIds: ['shelf-favorites', 'shelf-cozy'],
     metadata: {
       mediaType: 'movie',
       director: 'Hayao Miyazaki',
@@ -143,7 +143,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-6', kind: 'digital', platformOrFormat: 'Apple TV', notes: 'Digital-only purchase' },
     ],
-    shelfIds: ['shelf-up-next'],
+    listIds: ['shelf-up-next'],
     metadata: {
       mediaType: 'movie',
       director: 'Celine Song',
@@ -175,7 +175,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-7', kind: 'physical', platformOrFormat: 'Blu-ray Box Set', ownedSeasons: [1], notes: 'Season 1 release' },
       { id: 'h-8', kind: 'digital', platformOrFormat: 'Apple TV', ownedSeasons: [2], notes: 'Season pass' },
     ],
-    shelfIds: ['shelf-favorites'],
+    listIds: ['shelf-favorites'],
     metadata: {
       mediaType: 'tv',
       creator: 'Dan Erickson',
@@ -209,7 +209,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-9', kind: 'physical', platformOrFormat: 'Blu-ray Box Set', ownedSeasons: [1, 2, 3, 4], notes: 'Seasons 1–4 slipcovers' },
       { id: 'h-10', kind: 'digital', platformOrFormat: 'Prime Video', ownedSeasons: [5], notes: 'Waiting on S6 Blu-ray' },
     ],
-    shelfIds: ['shelf-living-room'],
+    listIds: ['shelf-living-room'],
     metadata: {
       mediaType: 'tv',
       creator: 'Vince Gilligan & Peter Gould',
@@ -241,7 +241,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-11', kind: 'physical', platformOrFormat: 'DVD', ownedSeasons: [1] },
     ],
-    shelfIds: ['shelf-cozy', 'shelf-favorites'],
+    listIds: ['shelf-cozy', 'shelf-favorites'],
     metadata: {
       mediaType: 'tv',
       creator: 'Patrick McHale',
@@ -274,7 +274,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-12', kind: 'physical', platformOrFormat: 'Hardcover', notes: 'Signed first US edition' },
       { id: 'h-13', kind: 'digital', platformOrFormat: 'Calibre EPUB' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-cozy', 'shelf-living-room'],
+    listIds: ['shelf-favorites', 'shelf-cozy', 'shelf-living-room'],
     metadata: {
       mediaType: 'book',
       authors: ['Susanna Clarke'],
@@ -308,7 +308,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-14', kind: 'digital', platformOrFormat: 'Kindle' },
       { id: 'h-15', kind: 'digital', platformOrFormat: 'Audible', notes: 'Narrated by Ray Porter' },
     ],
-    shelfIds: ['shelf-favorites'],
+    listIds: ['shelf-favorites'],
     metadata: {
       mediaType: 'book',
       authors: ['Andy Weir'],
@@ -341,7 +341,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-16', kind: 'physical', platformOrFormat: 'Hardcover', notes: 'Deluxe Folio edition' },
       { id: 'h-17', kind: 'digital', platformOrFormat: 'Calibre EPUB', notes: 'Imported from Calibre' },
     ],
-    shelfIds: ['shelf-living-room', 'shelf-favorites'],
+    listIds: ['shelf-living-room', 'shelf-favorites'],
     metadata: {
       mediaType: 'book',
       authors: ['Frank Herbert'],
@@ -370,7 +370,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-18', kind: 'physical', platformOrFormat: 'Trade Paperback', notes: 'Imported from shelf CSV' },
     ],
-    shelfIds: ['shelf-up-next'],
+    listIds: ['shelf-up-next'],
     metadata: {
       mediaType: 'book',
       authors: ['Carlos Ruiz Zafón'],
@@ -400,7 +400,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-20', kind: 'digital', platformOrFormat: 'Steam', notes: 'GOTY Edition' },
       { id: 'h-21', kind: 'digital', platformOrFormat: 'GOG' },
     ],
-    shelfIds: ['shelf-favorites'],
+    listIds: ['shelf-favorites'],
     metadata: {
       mediaType: 'game',
       developer: 'CD Projekt RED',
@@ -432,7 +432,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-22', kind: 'physical', platformOrFormat: 'Nintendo Switch', notes: 'Collector’s Edition' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-living-room'],
+    listIds: ['shelf-favorites', 'shelf-living-room'],
     metadata: {
       mediaType: 'game',
       developer: 'Nintendo EPD',
@@ -466,7 +466,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-24', kind: 'physical', platformOrFormat: 'Nintendo Switch' },
       { id: 'h-25', kind: 'digital', platformOrFormat: 'PlayStation Store', notes: 'PS5 upgrade' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-cozy'],
+    listIds: ['shelf-favorites', 'shelf-cozy'],
     metadata: {
       mediaType: 'game',
       developer: 'Supergiant Games',
@@ -498,7 +498,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-26', kind: 'physical', platformOrFormat: 'SNES', notes: 'Loose cartridge, tested' },
       { id: 'h-27', kind: 'digital', platformOrFormat: 'Steam' },
     ],
-    shelfIds: ['shelf-up-next'],
+    listIds: ['shelf-up-next'],
     metadata: {
       mediaType: 'game',
       developer: 'Square',
@@ -530,7 +530,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-28', kind: 'physical', platformOrFormat: 'Vinyl LP', notes: '180g gatefold pressing' },
       { id: 'h-29', kind: 'digital', platformOrFormat: 'Local MP3', notes: 'Imported from ~/Music/Radiohead' },
     ],
-    shelfIds: ['shelf-favorites', 'shelf-cozy'],
+    listIds: ['shelf-favorites', 'shelf-cozy'],
     metadata: {
       mediaType: 'music',
       artist: 'Radiohead',
@@ -573,7 +573,7 @@ export const SEED_TITLES: Title[] = [
       { id: 'h-30', kind: 'physical', platformOrFormat: 'Vinyl LP', notes: 'Original pressing' },
       { id: 'h-31', kind: 'physical', platformOrFormat: 'CD' },
     ],
-    shelfIds: ['shelf-living-room', 'shelf-favorites'],
+    listIds: ['shelf-living-room', 'shelf-favorites'],
     metadata: {
       mediaType: 'music',
       artist: 'Fleetwood Mac',
@@ -606,7 +606,7 @@ export const SEED_TITLES: Title[] = [
     holdings: [
       { id: 'h-32', kind: 'digital', platformOrFormat: 'Local MP3', notes: 'From folder import — missing MusicBrainz ID' },
     ],
-    shelfIds: ['shelf-up-next'],
+    listIds: ['shelf-up-next'],
     metadata: {
       mediaType: 'music',
       artist: 'Daft Punk',

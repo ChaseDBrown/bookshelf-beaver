@@ -16,14 +16,14 @@ const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
 
 export function AddTitleModal({
   defaultMediaType = 'movie',
-  shelfLocations,
-  onUpdateShelfLocations,
+  shelves,
+  onUpdateShelves,
   onClose,
   onCreate,
 }: {
   defaultMediaType?: MediaType;
-  shelfLocations: string[];
-  onUpdateShelfLocations: (next: string[]) => void;
+  shelves: string[];
+  onUpdateShelves: (next: string[]) => void;
   onClose: () => void;
   onCreate: (title: Title) => void;
 }) {
@@ -41,7 +41,7 @@ export function AddTitleModal({
   const [physicalFormat, setPhysicalFormat] = useState(
     PLATFORM_SUGGESTIONS[defaultMediaType].physical[0],
   );
-  const [physicalShelfLocation, setPhysicalShelfLocation] = useState('');
+  const [physicalShelf, setPhysicalShelf] = useState('');
   const [physicalNotes, setPhysicalNotes] = useState('');
 
   const [hasDigital, setHasDigital] = useState(false);
@@ -70,7 +70,7 @@ export function AddTitleModal({
         CollectionService.createHolding({
           kind: 'physical',
           platformOrFormat: physicalFormat.trim(),
-          shelfLocation: physicalShelfLocation.trim() || undefined,
+          shelf: physicalShelf.trim() || undefined,
           notes: physicalNotes.trim() || undefined,
           ownedSeasons: defaultSeasons,
         }),
@@ -123,7 +123,7 @@ export function AddTitleModal({
         matchedAt: new Date().toISOString(),
       },
       holdings,
-      shelfIds: [],
+      listIds: [],
       metadata: selectedCandidate.metadata,
       addedAt: new Date().toISOString(),
     };
@@ -154,7 +154,7 @@ export function AddTitleModal({
       coverMonogram: mono,
       match: { status: 'unmatched' },
       holdings,
-      shelfIds: [],
+      listIds: [],
       metadata:
         mediaType === 'movie'
           ? { mediaType: 'movie', director: creator, cast: [], genres: [], synopsis: '' }
@@ -397,10 +397,10 @@ export function AddTitleModal({
               <div className="field">
                 <label>Shelf</label>
                 <ShelfLocationSelect
-                  value={physicalShelfLocation}
-                  onChange={setPhysicalShelfLocation}
-                  options={shelfLocations}
-                  onUpdateOptions={onUpdateShelfLocations}
+                  value={physicalShelf}
+                  onChange={setPhysicalShelf}
+                  options={shelves}
+                  onUpdateOptions={onUpdateShelves}
                   disabled={!hasPhysical}
                 />
               </div>

@@ -2,7 +2,7 @@ import {
   AlertCircle,
   CheckCircle2,
   LayoutGrid,
-  List,
+  List as ListIcon,
   Plus,
   RotateCcw,
   Upload,
@@ -12,9 +12,9 @@ import {
   formatSeasonRanges,
   getCombinedOwnedSeasons,
   getOwnershipSummary,
+  type List,
   type MatchStatus,
   type MediaType,
-  type Shelf,
   type Title,
 } from '../domain/types';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
@@ -28,7 +28,7 @@ export function CollectionView({
   subtitle,
   titles,
   allPlatforms,
-  shelves,
+  lists,
   ownershipFilter,
   onOwnershipFilterChange,
   platformFilter,
@@ -48,7 +48,7 @@ export function CollectionView({
   subtitle: string;
   titles: Title[];
   allPlatforms: string[];
-  shelves: Shelf[];
+  lists: List[];
   ownershipFilter: OwnershipFilter;
   onOwnershipFilterChange: (v: OwnershipFilter) => void;
   platformFilter: string;
@@ -156,7 +156,7 @@ export function CollectionView({
               onClick={() => onViewModeChange('list')}
               title="Compact List"
             >
-              <List size={14} />
+              <ListIcon size={14} />
             </button>
           </div>
         </div>
@@ -265,7 +265,7 @@ export function CollectionView({
               {titles.map((title) => {
                 const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
                 const seasons = getCombinedOwnedSeasons(title);
-                const titleShelves = shelves.filter((s) => title.shelfIds.includes(s.id));
+                const titleLists = lists.filter((l) => title.listIds.includes(l.id));
                 return (
                   <tr key={title.id} onClick={() => onSelectTitle(title)}>
                     <td>
@@ -331,10 +331,10 @@ export function CollectionView({
                     </td>
                     <td>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                        {titleShelves.slice(0, 2).map((s) => (
-                          <span key={s.id} className="badge badge-neutral">
-                            <span className="shelf-dot" style={{ background: s.color, width: 7, height: 7 }} />
-                            {s.name}
+                        {titleLists.slice(0, 2).map((l) => (
+                          <span key={l.id} className="badge badge-neutral">
+                            <span className="shelf-dot" style={{ background: l.color, width: 7, height: 7 }} />
+                            {l.name}
                           </span>
                         ))}
                       </div>
