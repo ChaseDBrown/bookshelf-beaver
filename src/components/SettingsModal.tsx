@@ -25,15 +25,11 @@ export function SettingsModal({ onClose, onNotify }: Props) {
   };
 
   const handleClearTmdb = () => {
-    SettingsService.clearTmdbApiKey();
     setTmdbApiKey('');
-    onNotify('Cleared TMDB API key');
   };
 
   const handleClearGoogleClientId = () => {
-    SettingsService.clearGoogleClientId();
     setGoogleClientId('');
-    onNotify('Cleared Google OAuth Client ID override');
   };
 
   return (

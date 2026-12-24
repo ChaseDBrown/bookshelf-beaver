@@ -42,6 +42,10 @@ export function openCollectionDb(
     request.onerror = () => {
       reject(request.error ?? new Error('Failed to open IndexedDB database.'));
     };
+
+    request.onblocked = () => {
+      reject(new Error('IndexedDB database upgrade is blocked by another open tab.'));
+    };
   });
 }
 

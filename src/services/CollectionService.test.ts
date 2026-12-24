@@ -103,8 +103,6 @@ function createMemoryIndexedDB() {
               const req = makeRequest(fn, (err) => {
                 tx.error = err as DOMException;
               });
-              const origSuccess = req.onsuccess;
-              void origSuccess;
               queueMicrotask(() => {
                 tx._pending--;
                 tx._done();

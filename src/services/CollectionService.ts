@@ -48,28 +48,30 @@ function cloneSeedState(): CollectionState {
   };
 }
 
+function writeOrderedStore<T extends { id: string }>(
+  tx: IDBTransaction,
+  storeName: string,
+  orderKey: string,
+  items: T[],
+): void {
+  const store = tx.objectStore(storeName);
+  store.clear();
+  for (const item of items) {
+    store.put(item);
+  }
+  tx.objectStore(META_STORE).put(items.map((item) => item.id), orderKey);
+  tx.objectStore(META_STORE).put(true, META_INITIALIZED);
+}
+
 async function writeFullCollection(db: IDBDatabase, state: CollectionState): Promise<void> {
   const tx = db.transaction([TITLES_STORE, LISTS_STORE, META_STORE], 'readwrite');
-  const titlesStore = tx.objectStore(TITLES_STORE);
-  const listsStore = tx.objectStore(LISTS_STORE);
-  const metaStore = tx.objectStore(META_STORE);
+  const done = txComplete(tx);
 
-  titlesStore.clear();
-  for (const title of state.titles) {
-    titlesStore.put(title);
-  }
+  writeOrderedStore(tx, TITLES_STORE, META_TITLE_ORDER, state.titles);
+  writeOrderedStore(tx, LISTS_STORE, META_LIST_ORDER, state.lists);
+  tx.objectStore(META_STORE).put(state.shelves, META_SHELVES);
 
-  listsStore.clear();
-  for (const list of state.lists) {
-    listsStore.put(list);
-  }
-
-  metaStore.put(state.titles.map((t) => t.id), META_TITLE_ORDER);
-  metaStore.put(state.lists.map((l) => l.id), META_LIST_ORDER);
-  metaStore.put(state.shelves, META_SHELVES);
-  metaStore.put(true, META_INITIALIZED);
-
-  await txComplete(tx);
+  await done;
 }
 
 /**
@@ -107,17 +109,9 @@ export const CollectionService = {
   async saveTitles(titles: Title[]): Promise<Title[]> {
     await withDb(async (db) => {
       const tx = db.transaction([TITLES_STORE, META_STORE], 'readwrite');
-      const titlesStore = tx.objectStore(TITLES_STORE);
-      const metaStore = tx.objectStore(META_STORE);
-
-      titlesStore.clear();
-      for (const title of titles) {
-        titlesStore.put(title);
-      }
-      metaStore.put(titles.map((t) => t.id), META_TITLE_ORDER);
-      metaStore.put(true, META_INITIALIZED);
-
-      await txComplete(tx);
+      const done = txComplete(tx);
+      writeOrderedStore(tx, TITLES_STORE, META_TITLE_ORDER, titles);
+      await done;
     });
     return titles;
   },
@@ -125,17 +119,9 @@ export const CollectionService = {
   async saveLists(lists: List[]): Promise<List[]> {
     await withDb(async (db) => {
       const tx = db.transaction([LISTS_STORE, META_STORE], 'readwrite');
-      const listsStore = tx.objectStore(LISTS_STORE);
-      const metaStore = tx.objectStore(META_STORE);
-
-      listsStore.clear();
-      for (const list of lists) {
-        listsStore.put(list);
-      }
-      metaStore.put(lists.map((l) => l.id), META_LIST_ORDER);
-      metaStore.put(true, META_INITIALIZED);
-
-      await txComplete(tx);
+      const done = txComplete(tx);
+      writeOrderedStore(tx, LISTS_STORE, META_LIST_ORDER, lists);
+      await done;
     });
     return lists;
   },
