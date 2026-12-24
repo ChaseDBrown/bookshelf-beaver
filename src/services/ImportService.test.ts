@@ -1075,4 +1075,123 @@ describe('ImportService', () => {
       expect(target.listIds).toEqual(existingListIds);
     });
   });
+
+  describe('multi-value format and platform splitting', () => {
+    it('splits comma- and semicolon-separated formats across all CSV importers', () => {
+      const movieRows = ImportService.parseCsvText(
+        'movies_csv',
+        'title,year,format,notes\nHeat,1995,"Bluray, DVD",Shelf A',
+        [],
+      );
+      expect(movieRows.map((r) => ({ kind: r.holdingKind, format: r.platformOrFormat, notes: r.notes }))).toEqual([
+        { kind: 'physical', format: 'Bluray', notes: 'Shelf A' },
+        { kind: 'physical', format: 'DVD', notes: 'Shelf A' },
+      ]);
+      expect(new Set(movieRows.map((r) => r.id)).size).toBe(2);
+
+      const tvRows = ImportService.parseCsvText(
+        'tv_csv',
+        'title,format,seasons\nAndor,"4K Blu-ray; DVD Box Set",1',
+        [],
+      );
+      expect(tvRows.map((r) => ({ format: r.platformOrFormat, seasons: r.ownedSeasons }))).toEqual([
+        { format: '4K Blu-ray', seasons: [1] },
+        { format: 'DVD Box Set', seasons: [1] },
+      ]);
+
+      const bookRows = ImportService.parseCsvText(
+        'books_csv',
+        'title,author,format\nCirce,Madeline Miller,"Hardcover, Kindle"',
+        [],
+      );
+      expect(bookRows.map((r) => ({ kind: r.holdingKind, format: r.platformOrFormat }))).toEqual([
+        { kind: 'physical', format: 'Hardcover' },
+        { kind: 'digital', format: 'Kindle' },
+      ]);
+
+      const comicRows = ImportService.parseCsvText(
+        'comics_csv',
+        'title,format,issues\nSaga,"Trade Paperback (TPB); Omnibus",1-6',
+        [],
+      );
+      expect(comicRows.map((r) => ({ format: r.platformOrFormat, issues: r.ownedIssues }))).toEqual([
+        { format: 'Trade Paperback (TPB)', issues: [1, 2, 3, 4, 5, 6] },
+        { format: 'Omnibus', issues: [1, 2, 3, 4, 5, 6] },
+      ]);
+
+      const gameRows = ImportService.parseCsvText(
+        'games_csv',
+        'title,platform\nHades,"Nintendo Switch, Steam"',
+        [],
+      );
+      expect(gameRows.map((r) => ({ kind: r.holdingKind, format: r.platformOrFormat }))).toEqual([
+        { kind: 'physical', format: 'Nintendo Switch' },
+        { kind: 'digital', format: 'Steam' },
+      ]);
+    });
+
+    it('preserves slashes in format names like CBZ / CBR and Vudu / Fandango', () => {
+      const comicRows = ImportService.parseCsvText(
+        'comics_csv',
+        'title,format\nSaga,"CBZ / CBR, Kindle / ComiXology"',
+        [],
+      );
+      expect(comicRows.map((r) => ({ kind: r.holdingKind, format: r.platformOrFormat }))).toEqual([
+        { kind: 'digital', format: 'CBZ / CBR' },
+        { kind: 'digital', format: 'Kindle / ComiXology' },
+      ]);
+
+      const tvRows = ImportService.parseCsvText(
+        'tv_csv',
+        'title,format\nSeverance,"DVD; Vudu / Fandango"',
+        [],
+      );
+      expect(tvRows.map((r) => r.platformOrFormat)).toEqual(['DVD', 'Vudu / Fandango']);
+    });
+
+    it('trims whitespace, ignores empty entries, and deduplicates case-insensitively keeping first spelling', () => {
+      const rows = ImportService.parseCsvText(
+        'movies_csv',
+        'title,format\nArrival,"Blu-ray, , DVD, blu-ray; dvd,"',
+        [],
+      );
+      expect(rows.map((r) => r.platformOrFormat)).toEqual(['Blu-ray', 'DVD']);
+
+      const onlySeparators = ImportService.parseCsvText(
+        'movies_csv',
+        'title,format\nArrival," , ; "',
+        [],
+      );
+      expect(onlySeparators.map((r) => r.platformOrFormat)).toEqual(['Blu-ray']);
+
+      const onlySeparatorsWithDigital = ImportService.parseCsvText(
+        'movies_csv',
+        'title,format,digital_source\nArrival," , ",Apple TV',
+        [],
+      );
+      expect(onlySeparatorsWithDigital.map((r) => ({ kind: r.holdingKind, format: r.platformOrFormat }))).toEqual([
+        { kind: 'digital', format: 'Apple TV' },
+      ]);
+    });
+
+    it('combines multi-value format with digital_source and merges onto a single Title on commit', () => {
+      const rows = ImportService.parseCsvText(
+        'movies_csv',
+        'title,year,format,digital_source\nSolaris,1972,"Bluray, DVD",Apple TV; Vudu',
+        [],
+      );
+      expect(rows).toHaveLength(4);
+
+      const result = ImportService.commitImport([], rows);
+      expect(result.created).toBe(1);
+      expect(result.merged).toBe(3);
+      expect(result.titles).toHaveLength(1);
+      expect(result.titles[0].holdings.map((h) => ({ kind: h.kind, format: h.platformOrFormat }))).toEqual([
+        { kind: 'physical', format: 'Bluray' },
+        { kind: 'physical', format: 'DVD' },
+        { kind: 'digital', format: 'Apple TV' },
+        { kind: 'digital', format: 'Vudu' },
+      ]);
+    });
+  });
 });
