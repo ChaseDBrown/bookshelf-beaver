@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
   const initial = SettingsService.getSettings();
   const buildTimeClientId = SettingsService.getBuildTimeGoogleClientId();
 
@@ -41,7 +41,7 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-card narrow"
@@ -49,7 +49,6 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
           <div className="modal-title-group">

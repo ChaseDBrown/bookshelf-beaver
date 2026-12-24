@@ -531,3 +531,46 @@ test('non-demo mode hides samples and simulated match toggle, matches CSV via TM
     'https://image.tmdb.org/t/p/w342/interstellar.jpg',
   );
 });
+
+test('modals only close on backdrop click when press and release are both outside', async ({
+  page,
+}) => {
+  const assertBackdropDragBehavior = async (openModal: () => Promise<void>) => {
+    await openModal();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+
+    const box = await dialog.boundingBox();
+    if (!box) throw new Error('Expected dialog bounding box');
+
+    const insideX = box.x + box.width / 2;
+    const insideY = box.y + box.height / 2;
+    const outsideX = 10;
+    const outsideY = 10;
+
+    // Drag from inside the modal out onto the backdrop: must stay open
+    await page.mouse.move(insideX, insideY);
+    await page.mouse.down();
+    await page.mouse.move(outsideX, outsideY);
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+
+    // Drag from the backdrop into the modal: must stay open
+    await page.mouse.move(outsideX, outsideY);
+    await page.mouse.down();
+    await page.mouse.move(insideX, insideY);
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+
+    // Normal click on the backdrop: must close
+    await page.mouse.click(outsideX, outsideY);
+    await expect(dialog).toHaveCount(0);
+  };
+
+  await assertBackdropDragBehavior(() =>
+    page.getByRole('banner').getByRole('button', { name: 'Add Title' }).click(),
+  );
+  await assertBackdropDragBehavior(() =>
+    page.getByRole('button', { name: 'Settings' }).click(),
+  );
+});
