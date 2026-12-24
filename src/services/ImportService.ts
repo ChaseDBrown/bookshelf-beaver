@@ -63,12 +63,20 @@ export interface ImportSourcePreset {
 
 export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
   {
-    kind: 'movies_tv_csv',
-    label: 'Movies & TV CSV',
-    mediaTypeHint: 'Movies & TV Shows',
-    description: 'Drop a CSV with title, type (movie/tv), format, kind, digital_source, and optional seasons (e.g. "1-3").',
+    kind: 'movies_csv',
+    label: 'Movies CSV',
+    mediaTypeHint: 'Movies',
+    description: 'Drop a CSV with title, year, kind, format, and digital_source.',
     acceptsCsv: true,
-    sampleCsvHeader: 'title,type,year,kind,format,digital_source,seasons,notes',
+    sampleCsvHeader: 'title,year,kind,format,digital_source,notes',
+  },
+  {
+    kind: 'tv_csv',
+    label: 'TV Shows CSV',
+    mediaTypeHint: 'TV Shows',
+    description: 'Drop a CSV with title, year, kind, format, digital_source, and optional seasons (e.g. "1-3").',
+    acceptsCsv: true,
+    sampleCsvHeader: 'title,year,kind,format,digital_source,seasons,notes',
   },
   {
     kind: 'books_csv',
@@ -521,8 +529,8 @@ export const ImportService = {
     const typeIdx = idx(['type', 'media']);
     const yearIdx = idx(['year', 'release']);
     const kindIdx = idx(['kind', 'ownership', 'format_type']);
-    const isMoviesTv = sourceKind === 'movies_tv_csv';
-    const digitalSourceIdx = isMoviesTv
+    const isMoviesOrTv = sourceKind === 'movies_csv' || sourceKind === 'tv_csv';
+    const digitalSourceIdx = isMoviesOrTv
       ? idx([
           'digital_source',
           'digital source',
@@ -533,7 +541,7 @@ export const ImportService = {
           'store',
         ])
       : -1;
-    const platformIdx = isMoviesTv
+    const platformIdx = isMoviesOrTv
       ? idx(['platform', 'format', 'console'], digitalSourceIdx)
       : idx(['platform', 'format', 'console', 'store']);
     const seasonsIdx = idx(['season']);
@@ -565,7 +573,7 @@ export const ImportService = {
       const title = (titleIdx >= 0 ? cols[titleIdx] : cols[0])?.trim();
       if (!title) continue;
 
-      let mediaType: MediaType = 'movie';
+      let mediaType: MediaType = sourceKind === 'tv_csv' ? 'tv' : 'movie';
       if (sourceKind === 'books_csv' || sourceKind === 'calibre_library') mediaType = 'book';
       else if (sourceKind === 'comics_csv' || sourceKind === 'cbz_folder') mediaType = 'comic';
       else if (sourceKind === 'games_csv') mediaType = 'game';
@@ -574,6 +582,8 @@ export const ImportService = {
         const rawType = cols[typeIdx]?.toLowerCase() ?? '';
         if (rawType.includes('tv') || rawType.includes('show') || rawType.includes('series')) {
           mediaType = 'tv';
+        } else if (rawType.includes('movie') || rawType.includes('film')) {
+          mediaType = 'movie';
         } else if (rawType.includes('comic')) {
           mediaType = 'comic';
         }
@@ -618,7 +628,7 @@ export const ImportService = {
         }
       };
 
-      if (isMoviesTv && !rawFormat && digitalSources.length > 0) {
+      if (isMoviesOrTv && !rawFormat && digitalSources.length > 0) {
         pushDigitalRows();
         continue;
       }
@@ -667,7 +677,7 @@ export const ImportService = {
         platformOrFormat,
       });
 
-      if (isMoviesTv && digitalSources.length > 0) {
+      if (isMoviesOrTv && digitalSources.length > 0) {
         pushDigitalRows();
       }
     }

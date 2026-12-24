@@ -19,7 +19,7 @@ describe('ImportService', () => {
     vi.unstubAllGlobals();
   });
   describe('IMPORT_SOURCE_PRESETS', () => {
-    it('defines presets for all 7 import source kinds', () => {
+    it('defines presets for all 8 import source kinds', () => {
       const kinds = IMPORT_SOURCE_PRESETS.map((p) => p.kind).sort();
       expect(kinds).toEqual([
         'books_csv',
@@ -27,22 +27,27 @@ describe('ImportService', () => {
         'cbz_folder',
         'comics_csv',
         'games_csv',
-        'movies_tv_csv',
+        'movies_csv',
         'mp3_folder',
+        'tv_csv',
       ]);
     });
 
-    it('includes digital_source in the Movies & TV CSV sample header hint', () => {
-      const moviesPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === 'movies_tv_csv');
+    it('includes digital_source in both Movies CSV and TV Shows CSV sample headers, and seasons only in TV Shows CSV', () => {
+      const moviesPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === 'movies_csv');
+      const tvPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === 'tv_csv');
       expect(moviesPreset?.sampleCsvHeader).toContain('digital_source');
+      expect(moviesPreset?.sampleCsvHeader).not.toContain('seasons');
+      expect(tvPreset?.sampleCsvHeader).toContain('digital_source');
+      expect(tvPreset?.sampleCsvHeader).toContain('seasons');
     });
   });
 
   describe('parseCsvText', () => {
     it('returns an empty array for empty or header-only CSV', () => {
-      expect(ImportService.parseCsvText('movies_tv_csv', '', [])).toEqual([]);
+      expect(ImportService.parseCsvText('movies_csv', '', [])).toEqual([]);
       expect(
-        ImportService.parseCsvText('movies_tv_csv', 'title,type,year,kind,format', []),
+        ImportService.parseCsvText('tv_csv', 'title,year,kind,format,seasons', []),
       ).toEqual([]);
     });
 
@@ -87,7 +92,7 @@ describe('ImportService', () => {
         'Arrival,movie,Blu-ray, , , , , ',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(3);
       expect(rows[0].notes).toBe(
         'Slipcover | Steelbook | Signed copy | Bought used | Great transfer',
@@ -104,7 +109,7 @@ describe('ImportService', () => {
         'Arrival,movie,Prime Video',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows.map((r) => r.holdingKind)).toEqual(['physical', 'digital', 'digital']);
     });
 
@@ -118,7 +123,7 @@ describe('ImportService', () => {
         'Movie With Seasons,movie,Blu-ray,"1-3"',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(5);
 
       expect(rows[0].mediaType).toBe('tv');
@@ -149,7 +154,7 @@ describe('ImportService', () => {
         'Movie G,movie,Blu-ray,Complete Series',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(7);
 
       for (let i = 0; i < 5; i++) {
@@ -164,6 +169,88 @@ describe('ImportService', () => {
       expect(rows[6].allSeasons).toBeUndefined();
     });
 
+    it('defaults tv_csv rows without a type column to tv and parses seasons', () => {
+      const csv = [
+        'title,year,format,seasons',
+        'Severance,2022,Apple TV,"1-2"',
+        'Andor,2022,4K Blu-ray,all',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('tv_csv', csv, []);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Severance',
+        year: 2022,
+        holdingKind: 'digital',
+        platformOrFormat: 'Apple TV',
+        ownedSeasons: [1, 2],
+      });
+      expect(rows[1]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        year: 2022,
+        holdingKind: 'physical',
+        platformOrFormat: '4K Blu-ray',
+        allSeasons: true,
+      });
+    });
+
+    it('lets an explicit type column override the movies_csv or tv_csv default', () => {
+      const moviesCsv = [
+        'title,type,format,seasons',
+        'Arrival,movie,4K Blu-ray,',
+        'The Bear,,Apple TV,1-2',
+        'Shogun,tv,Blu-ray,1',
+      ].join('\n');
+
+      const movieRows = ImportService.parseCsvText('movies_csv', moviesCsv, []);
+      expect(movieRows.map((r) => r.mediaType)).toEqual(['movie', 'movie', 'tv']);
+      expect(movieRows[2].ownedSeasons).toEqual([1]);
+
+      const tvCsv = [
+        'title,type,format,seasons',
+        'Severance,,Apple TV,1-2',
+        'Heat,movie,4K Blu-ray,',
+        'Dune,film,Blu-ray,',
+      ].join('\n');
+
+      const tvRows = ImportService.parseCsvText('tv_csv', tvCsv, []);
+      expect(tvRows.map((r) => r.mediaType)).toEqual(['tv', 'movie', 'movie']);
+      expect(tvRows[0].ownedSeasons).toEqual([1, 2]);
+    });
+
+    it('splits TV rows with both a physical format and digital_source(s) via tv_csv without a type column', () => {
+      const csv = [
+        'title,store,format,seasons,notes',
+        'Andor,"Apple TV; Disney+",4K Blu-ray,1,Steelbook',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('tv_csv', csv, []);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'physical',
+        platformOrFormat: '4K Blu-ray',
+        ownedSeasons: [1],
+      });
+      expect(rows[1]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'digital',
+        platformOrFormat: 'Apple TV',
+        ownedSeasons: [1],
+      });
+      expect(rows[2]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'digital',
+        platformOrFormat: 'Disney+',
+        ownedSeasons: [1],
+      });
+    });
+
     it('skips blank lines and rows with empty titles', () => {
       const csv = [
         'title,format',
@@ -172,7 +259,7 @@ describe('ImportService', () => {
         'Arrival,4K Blu-ray',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(1);
       expect(rows[0].title).toBe('Arrival');
     });
@@ -194,7 +281,7 @@ describe('ImportService', () => {
           'Parasite,movie,2019,Vudu',
         ].join('\n');
 
-        const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+        const rows = ImportService.parseCsvText('movies_csv', csv, []);
         expect(rows, `header "${header}"`).toHaveLength(1);
         expect(rows[0]).toMatchObject({
           mediaType: 'movie',
@@ -218,7 +305,7 @@ describe('ImportService', () => {
       ].join('\n');
 
       for (const csv of [formatFirst, digitalFirst]) {
-        const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+        const rows = ImportService.parseCsvText('movies_csv', csv, []);
         expect(rows.map((r) => ({ kind: r.holdingKind, platform: r.platformOrFormat }))).toEqual([
           { kind: 'physical', platform: '4K UHD Blu-ray' },
           { kind: 'digital', platform: 'Movies Anywhere' },
@@ -235,7 +322,7 @@ describe('ImportService', () => {
         'Interstellar,movie,"Apple TV, Google TV"',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows.map((r) => ({ title: r.title, kind: r.holdingKind, platform: r.platformOrFormat }))).toEqual([
         { title: 'Dune', kind: 'digital', platform: 'Apple TV' },
         { title: 'Dune', kind: 'digital', platform: 'Prime Video' },
@@ -254,7 +341,7 @@ describe('ImportService', () => {
         'Andor,tv,"Apple TV; Disney+",4K Blu-ray,1,Steelbook',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(3);
       expect(rows[0]).toMatchObject({
         mediaType: 'tv',
@@ -309,8 +396,8 @@ describe('ImportService', () => {
 
       // Same title under a different mediaType must NOT be treated as duplicate
       const movieRows = ImportService.parseCsvText(
-        'movies_tv_csv',
-        'title,type,format\nThe Witcher 3: Wild Hunt,movie,Blu-ray',
+        'movies_csv',
+        'title,format\nThe Witcher 3: Wild Hunt,Blu-ray',
         SEED_TITLES,
       );
       expect(movieRows[0].resolution).toBe('create_new');
@@ -321,10 +408,11 @@ describe('ImportService', () => {
   describe('loadSamplePreset', () => {
     const cases: {
       kind: ImportSourceKind;
-      expectedDuplicateName: string;
+      expectedDuplicateName?: string;
       expectedCount: number;
     }[] = [
-      { kind: 'movies_tv_csv', expectedDuplicateName: 'Better Call Saul', expectedCount: 4 },
+      { kind: 'movies_csv', expectedCount: 2 },
+      { kind: 'tv_csv', expectedDuplicateName: 'Better Call Saul', expectedCount: 2 },
       { kind: 'books_csv', expectedDuplicateName: 'Piranesi', expectedCount: 2 },
       { kind: 'calibre_library', expectedDuplicateName: 'Project Hail Mary', expectedCount: 3 },
       { kind: 'games_csv', expectedDuplicateName: 'The Witcher 3: Wild Hunt', expectedCount: 3 },
@@ -332,25 +420,27 @@ describe('ImportService', () => {
     ];
 
     for (const { kind, expectedDuplicateName, expectedCount } of cases) {
-      it(`loads ${kind} preset and detects duplicate "${expectedDuplicateName}" against seed titles`, () => {
+      it(`loads ${kind} preset${expectedDuplicateName ? ` and detects duplicate "${expectedDuplicateName}"` : ''} against seed titles`, () => {
         const rows = ImportService.loadSamplePreset(kind, SEED_TITLES);
         expect(rows).toHaveLength(expectedCount);
 
-        const duplicates = rows.filter((r) => r.resolution === 'attach_holding');
-        expect(duplicates.map((r) => r.existingTitleName)).toContain(expectedDuplicateName);
+        if (expectedDuplicateName) {
+          const duplicates = rows.filter((r) => r.resolution === 'attach_holding');
+          expect(duplicates.map((r) => r.existingTitleName)).toContain(expectedDuplicateName);
+        }
 
         const newRows = rows.filter((r) => r.resolution === 'create_new');
         expect(newRows.length).toBeGreaterThan(0);
       });
     }
 
-    it('includes tracklist hints for mp3_folder preset and season hints for movies_tv_csv preset', () => {
+    it('includes tracklist hints for mp3_folder preset and season hints for tv_csv preset', () => {
       const mp3Rows = ImportService.loadSamplePreset('mp3_folder', SEED_TITLES);
       const ram = mp3Rows.find((r) => r.title === 'Random Access Memories');
       expect(ram?.tracklistHint?.length).toBeGreaterThan(0);
       expect(ram?.trackCountHint).toBe(13);
 
-      const tvRows = ImportService.loadSamplePreset('movies_tv_csv', SEED_TITLES);
+      const tvRows = ImportService.loadSamplePreset('tv_csv', SEED_TITLES);
       const bcs = tvRows.find((r) => r.title === 'Better Call Saul');
       expect(bcs?.ownedSeasons).toEqual([6]);
     });
@@ -495,7 +585,10 @@ describe('ImportService', () => {
       const bcsBefore = SEED_TITLES.find((t) => t.id === 'title-better-call-saul')!;
       const bcsHoldingsBefore = bcsBefore.holdings.length;
 
-      const rows = ImportService.loadSamplePreset('movies_tv_csv', SEED_TITLES);
+      const rows = [
+        ...ImportService.loadSamplePreset('movies_csv', SEED_TITLES),
+        ...ImportService.loadSamplePreset('tv_csv', SEED_TITLES),
+      ];
       const parasiteRow = rows.find((r) => r.title === 'Parasite')!;
       parasiteRow.resolution = 'skip';
 
@@ -613,8 +706,8 @@ describe('ImportService', () => {
 
     it('marks newly created Titles as needs_review when autoMatchCandidate confidence is below 0.85', () => {
       const rows = ImportService.parseCsvText(
-        'movies_tv_csv',
-        'title,type,format\nArrival,movie,Blu-ray',
+        'movies_csv',
+        'title,format\nArrival,Blu-ray',
         [],
       );
       rows[0].autoMatchCandidate = {
@@ -635,7 +728,7 @@ describe('ImportService', () => {
         'Solaris,tv,2002,DVD,',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(5);
 
       const result = ImportService.commitImport([], rows);
@@ -827,7 +920,8 @@ describe('ImportService', () => {
 
   describe('CSV tags, labels, and lists as Lists', () => {
     const csvPresets: { kind: ImportSourceKind; extraHeader: string; extraRow: string }[] = [
-      { kind: 'movies_tv_csv', extraHeader: 'type,format', extraRow: 'movie,Blu-ray' },
+      { kind: 'movies_csv', extraHeader: 'format', extraRow: 'Blu-ray' },
+      { kind: 'tv_csv', extraHeader: 'format', extraRow: 'Blu-ray' },
       { kind: 'books_csv', extraHeader: 'author,format', extraRow: 'Jane Doe,Hardcover' },
       { kind: 'comics_csv', extraHeader: 'writer,format', extraRow: 'Scott Snyder,TPB' },
       { kind: 'games_csv', extraHeader: 'platform,kind', extraRow: 'Switch,physical' },
@@ -856,7 +950,7 @@ describe('ImportService', () => {
         'Arrival,movie,Blu-ray,Weekend,Main2026,Great movie,yes,1',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(1);
       expect(rows[0].listNames).toBeUndefined();
     });
@@ -867,7 +961,7 @@ describe('ImportService', () => {
         'Arrival,movie,Blu-ray,"Sci-Fi, Favorites; Award Winner","favorites; Comfort Watch","SCI-FI,  , ; Rewatch"',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(1);
       expect(rows[0].listNames).toEqual([
         'Sci-Fi',
@@ -884,7 +978,7 @@ describe('ImportService', () => {
         'Arrival,movie,Blu-ray," , ; ",""',
       ].join('\n');
 
-      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      const rows = ImportService.parseCsvText('movies_csv', csv, []);
       expect(rows).toHaveLength(1);
       expect(rows[0].listNames).toBeUndefined();
     });
