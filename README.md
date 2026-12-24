@@ -13,7 +13,7 @@ All collection data lives locally in your browser's IndexedDB — no backend ser
   - **Open Library** (Books) and **MusicBrainz** (Music) are queried directly from the browser with no key required.
   - **TMDB** (Movies & TV) and **Comic Vine** (Comic Series) support optional live lookups when you add your own API key in **Settings**.
   - Unconfigured, offline, or unsupported lookups fall back to the built-in catalog when simulated/fallback matches are enabled.
-- **Import Wizard**: Bring in collections via CSV (`Movies & TV`, `Books`, `Comics`, `Video Games`) or in-browser folder scans for:
+- **Import Wizard**: Bring in collections via CSV (`Movies`, `TV`, `Books`, `Comics`, `Video Games`) or in-browser folder scans for:
   - **Calibre libraries** (`metadata.opf`)
   - **CBZ / CBR folders** (grouped into Comic Series)
   - **MP3 / audio folders** (reading tags and grouping tracks into Albums)
