@@ -1,9 +1,16 @@
+import {
+  buildDefaultMetadata,
+  buildMonogram,
+  coverStyleForMediaType,
+} from './title';
 import type {
   MediaType,
   MetadataCandidate,
   MetadataSourceName,
 } from './types';
 import { MEDIA_TYPE_META } from './types';
+
+export { buildMonogram, coverStyleForMediaType };
 
 export type MetadataSearchMode = 'live' | 'fallback';
 
@@ -12,47 +19,6 @@ export interface MetadataSearchResponse {
   mode: MetadataSearchMode;
   notice?: string;
   candidates: MetadataCandidate[];
-}
-
-const COVER_STYLES: Record<MediaType, { coverGradient: string; coverAccent: string }> = {
-  movie: {
-    coverGradient: 'linear-gradient(155deg, #3c5d73 0%, #1f2e3b 60%, #10161d 100%)',
-    coverAccent: '#bfe0f5',
-  },
-  tv: {
-    coverGradient: 'linear-gradient(155deg, #4b4668 0%, #262238 60%, #12101c 100%)',
-    coverAccent: '#d6cef7',
-  },
-  book: {
-    coverGradient: 'linear-gradient(155deg, #6d5540 0%, #3d2e21 60%, #1f1710 100%)',
-    coverAccent: '#f2dcc4',
-  },
-  game: {
-    coverGradient: 'linear-gradient(155deg, #335c54 0%, #1a332e 60%, #0d1a17 100%)',
-    coverAccent: '#bce8dc',
-  },
-  music: {
-    coverGradient: 'linear-gradient(155deg, #6c4356 0%, #3a202c 60%, #1d1016 100%)',
-    coverAccent: '#f3cadc',
-  },
-};
-
-export function coverStyleForMediaType(mediaType: MediaType): {
-  coverGradient: string;
-  coverAccent: string;
-} {
-  return COVER_STYLES[mediaType];
-}
-
-export function buildMonogram(title: string): string {
-  return (
-    title
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join('') || 'TT'
-  );
 }
 
 export function parseYear(value?: string | number | null): number | undefined {
@@ -280,26 +246,10 @@ export function mapTmdbResults(
         subtitle,
         ...style,
         coverMonogram: buildMonogram(title),
-        metadata:
-          mediaType === 'movie'
-            ? {
-                mediaType: 'movie',
-                director: 'Unknown',
-                cast: [],
-                genres: [],
-                rating,
-                synopsis: item.overview?.trim() ?? '',
-              }
-            : {
-                mediaType: 'tv',
-                creator: 'Unknown',
-                cast: [],
-                totalSeasons: 1,
-                status: 'Unknown',
-                genres: [],
-                rating,
-                synopsis: item.overview?.trim() ?? '',
-              },
+        metadata: buildDefaultMetadata(mediaType, {
+          rating,
+          synopsis: item.overview?.trim() ?? '',
+        }),
       };
 
       return finalizeConfidence(query, base);
@@ -356,8 +306,7 @@ export function mapOpenLibraryResults(
         subtitle,
         ...style,
         coverMonogram: buildMonogram(title),
-        metadata: {
-          mediaType: 'book',
+        metadata: buildDefaultMetadata('book', {
           authors: authors.length > 0 ? authors : ['Unknown'],
           publisher: doc.publisher?.[0] ?? 'Unknown',
           isbn: doc.isbn?.[0],
@@ -365,7 +314,7 @@ export function mapOpenLibraryResults(
           genres: doc.subject?.filter(Boolean).slice(0, 4) ?? [],
           rating,
           synopsis: '',
-        },
+        }),
       };
 
       return finalizeConfidence(query, base);
@@ -429,16 +378,13 @@ export function mapMusicBrainzResults(
         subtitle,
         ...style,
         coverMonogram: buildMonogram(title),
-        metadata: {
-          mediaType: 'music',
-          artist,
-          label: 'Unknown',
+        metadata: buildDefaultMetadata('music', {
+          creator: artist,
           genres,
-          tracklist: [],
           synopsis: primaryType
             ? `${primaryType} imported from MusicBrainz.`
             : undefined,
-        },
+        }),
       };
 
       return finalizeConfidence(query, base, apiScore);

@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { assembleTitle } from '../domain/title';
 import {
   MEDIA_TYPE_META,
   formatSeasonRanges,
@@ -135,82 +136,23 @@ export function ImportWizardModal({
         }
       }
 
-      const cand = row.autoMatchCandidate;
-      const mono =
-        cand?.coverMonogram ??
-        (row.title
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((w) => w[0]?.toUpperCase() ?? '')
-          .join('') || 'IMP');
-
-      const newTitle: Title = {
+      const newTitle = assembleTitle({
         id: generateId('title'),
         mediaType: row.mediaType,
-        title: cand?.title ?? row.title,
-        year: cand?.year ?? row.year,
-        coverGradient:
-          cand?.coverGradient ?? 'linear-gradient(155deg, #4b627a 0%, #24303e 62%, #131820 100%)',
-        coverAccent: cand?.coverAccent ?? '#d6e6f5',
-        coverMonogram: mono,
-        match: cand
-          ? {
-              status: cand.confidence >= 0.85 ? 'matched' : 'needs_review',
-              source: cand.source,
-              externalId: cand.externalId,
-              confidence: cand.confidence,
-              matchedAt: new Date().toISOString(),
-            }
-          : { status: 'unmatched' },
+        title: row.title,
+        year: row.year,
         holdings: [holding],
-        listIds: [],
-        metadata:
-          cand?.metadata ??
-          (row.mediaType === 'movie'
-            ? {
-                mediaType: 'movie',
-                director: row.creatorHint ?? 'Unknown',
-                cast: [],
-                genres: [],
-                synopsis: '',
-              }
-            : row.mediaType === 'tv'
-              ? {
-                  mediaType: 'tv',
-                  creator: row.creatorHint ?? 'Unknown',
-                  cast: [],
-                  totalSeasons: Math.max(...(row.ownedSeasons ?? [1]), 3),
-                  status: 'Unknown',
-                  genres: [],
-                  synopsis: '',
-                }
-              : row.mediaType === 'book'
-                ? {
-                    mediaType: 'book',
-                    authors: [row.creatorHint ?? 'Unknown'],
-                    publisher: row.publisherHint ?? 'Unknown',
-                    ...(row.isbnHint ? { isbn: row.isbnHint } : {}),
-                    genres: [],
-                    synopsis: '',
-                  }
-                : row.mediaType === 'game'
-                  ? {
-                      mediaType: 'game',
-                      developer: row.creatorHint ?? 'Unknown',
-                      publisher: 'Unknown',
-                      platforms: [row.platformOrFormat],
-                      genres: [],
-                      synopsis: '',
-                    }
-                  : {
-                      mediaType: 'music',
-                      artist: row.creatorHint ?? 'Unknown',
-                      label: 'Unknown',
-                      genres: [],
-                      tracklist: row.tracklistHint ?? [],
-                    }),
-        addedAt: new Date().toISOString(),
-      };
+        candidate: row.autoMatchCandidate,
+        confidenceThreshold: 0.85,
+        metadataHints: {
+          creator: row.creatorHint,
+          publisher: row.publisherHint,
+          isbn: row.isbnHint,
+          platforms: [row.platformOrFormat],
+          ownedSeasons: row.ownedSeasons,
+          tracklist: row.tracklistHint,
+        },
+      });
 
       nextTitles.unshift(newTitle);
       created++;
