@@ -21,3 +21,4 @@ Single-context layout (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/
 - Env vars (build-time public only) are documented in `.env.example` (`VITE_BASE_PATH`, `VITE_GOOGLE_CLIENT_ID`).
 - Git uses **SHA-256** object format: in GitHub Actions workflows, use the direct `git clone` step from `.github/workflows/ci.yml` instead of `actions/checkout@v4`. For parallel subagents, create `git worktree` checkouts and symlink `node_modules` (`Workspace: "share"` is unsupported for this repo).
 - Note: seed List IDs (`shelf-favorites`, etc.) in `src/data/seed.ts` intentionally keep their legacy prefix for `v1`→`v2` migration integrity.
+- Demo mode (`SettingsService.isDemoMode()`) is the sole gate for simulated/fallback Metadata Source matches and sample import presets; never expose a toggle or allow simulated matches/samples on non-demo datasets.
