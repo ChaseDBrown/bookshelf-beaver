@@ -15,8 +15,9 @@ Single-context layout (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/
 ### Project layout
 
 - `src/domain/`: shared TypeScript types, helpers, and metadata scoring used by both client and server.
-- `src/services/`: async service boundaries (`CollectionService`, `MetadataSourceService`, `ImportService`).
-- `server/`: Fastify + `node:sqlite` API backend, metadata proxies (`.env.example`), and local Calibre/MP3 importers.
-- `e2e/`: Playwright end-to-end specs (run against live Fastify with `:memory:` SQLite).
+- `src/services/`: async service boundaries called by UI components.
+- `server/`: Fastify + `node:sqlite` API backend (env vars documented in `.env.example`).
+- `e2e/`: Playwright end-to-end specs (run against live Fastify with `:memory:` SQLite and `METADATA_MODE=fallback`).
+- `CODING_STANDARDS.md`: review-stage judgement calls.
 - Git uses **SHA-256** object format: in GitHub Actions workflows, use the direct `git clone` step from `.github/workflows/ci.yml` instead of `actions/checkout@v4`.
 - Note: seed List IDs (`shelf-favorites`, etc.) in `src/data/seed.ts` intentionally keep their legacy prefix for `v1`→`v2` migration integrity.
