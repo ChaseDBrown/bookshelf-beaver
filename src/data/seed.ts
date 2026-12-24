@@ -1,5 +1,13 @@
 import type { List, MetadataCandidate, Title } from '../domain/types';
 
+export const DEFAULT_SHELVES: string[] = [
+  'Living Room Bookcase',
+  'Media Console',
+  'Office Shelf',
+  'Bedroom Nightstand',
+  'Storage Bin A',
+];
+
 export const SEED_LISTS: List[] = [
   {
     id: 'shelf-favorites',

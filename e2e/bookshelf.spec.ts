@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, request }) => {
+  await request.post('/api/reset');
   await page.goto('/');
   await expect(page.getByText('Bookshelf Beaver')).toBeVisible();
 });
