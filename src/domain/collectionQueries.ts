@@ -28,7 +28,7 @@ export interface SortPreference {
 }
 
 export const DEFAULT_SORT: SortPreference = {
-  field: 'default',
+  field: 'title',
   direction: 'asc',
 };
 

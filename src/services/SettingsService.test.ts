@@ -149,32 +149,45 @@ describe('SettingsService', () => {
     expect(SettingsService.isSimulatedMatchesEnabled()).toBe(true);
   });
 
-  it('defaults sort preference to default ascending and persists valid sort preferences', () => {
-    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+  it('defaults sort preference to title ascending and persists valid sort preferences', () => {
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'title', direction: 'asc' });
 
     const saved = SettingsService.saveSortPreference({ field: 'year', direction: 'desc' });
     expect(saved).toEqual({ field: 'year', direction: 'desc' });
     expect(SettingsService.getSortPreference()).toEqual({ field: 'year', direction: 'desc' });
-    expect(JSON.parse(globalThis.localStorage.getItem('bookshelf-beaver:sort') ?? '{}')).toEqual({
+    expect(
+      JSON.parse(globalThis.localStorage.getItem('bookshelf-beaver:sort:v2') ?? '{}'),
+    ).toEqual({
       field: 'year',
       direction: 'desc',
     });
+
+    SettingsService.saveSortPreference({ field: 'default', direction: 'asc' });
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
   });
 
-  it('falls back to default ascending when stored sort preference is invalid or corrupted', () => {
-    globalThis.localStorage.setItem('bookshelf-beaver:sort', '{not-json');
-    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
-
+  it('ignores legacy sort storage key so returning users reset once to title ascending', () => {
     globalThis.localStorage.setItem(
       'bookshelf-beaver:sort',
+      JSON.stringify({ field: 'default', direction: 'asc' }),
+    );
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'title', direction: 'asc' });
+  });
+
+  it('falls back to title ascending when stored sort preference is invalid or corrupted', () => {
+    globalThis.localStorage.setItem('bookshelf-beaver:sort:v2', '{not-json');
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'title', direction: 'asc' });
+
+    globalThis.localStorage.setItem(
+      'bookshelf-beaver:sort:v2',
       JSON.stringify({ field: 'unknown', direction: 'desc' }),
     );
-    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'title', direction: 'asc' });
 
     globalThis.localStorage.setItem(
-      'bookshelf-beaver:sort',
+      'bookshelf-beaver:sort:v2',
       JSON.stringify({ field: 'title', direction: 'sideways' }),
     );
-    expect(SettingsService.getSortPreference()).toEqual({ field: 'default', direction: 'asc' });
+    expect(SettingsService.getSortPreference()).toEqual({ field: 'title', direction: 'asc' });
   });
 });

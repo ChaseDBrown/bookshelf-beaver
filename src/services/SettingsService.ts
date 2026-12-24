@@ -12,7 +12,7 @@ export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
 export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
 export const DEMO_MODE_STORAGE_KEY = 'bookshelf-beaver:demo-mode';
 export const SIMULATED_MATCHES_STORAGE_KEY = 'bookshelf-beaver:simulated-matches';
-export const SORT_STORAGE_KEY = 'bookshelf-beaver:sort';
+export const SORT_STORAGE_KEY = 'bookshelf-beaver:sort:v2';
 export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
 
 const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
