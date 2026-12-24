@@ -43,7 +43,7 @@ export function ImportWizardModal({
 }) {
   const { titleId, dialogRef } = useModalDialog(onClose);
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [sourceKind, setSourceKind] = useState<ImportSourceKind>('movies_tv_csv');
+  const [sourceKind, setSourceKind] = useState<ImportSourceKind>('movies_csv');
   const [rows, setRows] = useState<ImportDraftRow[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);

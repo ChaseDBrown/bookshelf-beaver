@@ -6,7 +6,7 @@ export type ImportSampleRow = Omit<
 >;
 
 export const IMPORT_SAMPLE_PRESETS: Record<ImportSourceKind, ImportSampleRow[]> = {
-  movies_tv_csv: [
+  movies_csv: [
     {
       mediaType: 'movie',
       title: 'Arrival',
@@ -23,6 +23,8 @@ export const IMPORT_SAMPLE_PRESETS: Record<ImportSourceKind, ImportSampleRow[]> 
       platformOrFormat: 'Apple TV',
       notes: 'Digital-only',
     },
+  ],
+  tv_csv: [
     {
       mediaType: 'tv',
       title: 'The Bear',

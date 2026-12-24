@@ -170,7 +170,8 @@ export interface MetadataCandidate {
 }
 
 export type ImportSourceKind =
-  | 'movies_tv_csv'
+  | 'movies_csv'
+  | 'tv_csv'
   | 'books_csv'
   | 'calibre_library'
   | 'comics_csv'
