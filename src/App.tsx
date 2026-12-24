@@ -29,6 +29,7 @@ import {
   type SortPreference,
 } from './domain/collectionQueries';
 import {
+  LIST_COLORS,
   MEDIA_TYPE_META,
   type List,
   type MediaType,
@@ -63,8 +64,6 @@ const MEDIA_NAV: { type: MediaType; icon: typeof Film }[] = [
   { type: 'game', icon: Gamepad2 },
   { type: 'music', icon: Disc3 },
 ];
-
-const LIST_COLORS = ['#e59a38', '#4ea88a', '#6b9be8', '#c97b84', '#9c7fe0', '#d9724e'];
 
 export function App() {
   const [titles, setTitles] = useState<Title[]>([]);
@@ -650,10 +649,12 @@ export function App() {
       {showImportModal && (
         <ImportWizardModal
           existingTitles={titles}
+          existingLists={lists}
           onClose={() => setShowImportModal(false)}
-          onCommit={async (nextTitles, summary) => {
-            const ok = await persistTitles(nextTitles);
-            if (ok) notify(summary);
+          onCommit={async (nextTitles, nextLists, summary) => {
+            const titlesOk = await persistTitles(nextTitles);
+            const listsOk = nextLists.length !== lists.length ? await persistLists(nextLists) : true;
+            if (titlesOk && listsOk) notify(summary);
           }}
         />
       )}

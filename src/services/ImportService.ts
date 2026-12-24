@@ -1,9 +1,11 @@
 import {
+  LIST_COLORS,
   parseIssueRange,
   type Holding,
   type HoldingKind,
   type ImportDraftRow,
   type ImportSourceKind,
+  type List,
   type MediaType,
   type Title,
   type Track,
@@ -17,6 +19,7 @@ import { SettingsService } from './SettingsService';
 
 export interface ImportCommitResult {
   titles: Title[];
+  lists: List[];
   created: number;
   merged: number;
   skipped: number;
@@ -133,6 +136,34 @@ function parseSeasonsToken(raw: string | undefined): number[] | undefined {
     }
   }
   return set.size > 0 ? Array.from(set).sort((a, b) => a - b) : undefined;
+}
+
+const LIST_COLUMN_NAMES = new Set(['tag', 'tags', 'label', 'labels', 'list', 'lists']);
+
+function parseListNames(values: Array<string | undefined>): string[] | undefined {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    if (!raw) continue;
+    for (const part of raw.split(/[,;]/)) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+function unionListIds(existing: string[], incoming: string[]): string[] {
+  if (incoming.length === 0) return existing;
+  const next = [...existing];
+  for (const id of incoming) {
+    if (!next.includes(id)) next.push(id);
+  }
+  return next;
 }
 
 function parseDigitalSources(raw: string | undefined): string[] {
@@ -490,6 +521,9 @@ export const ImportService = {
     const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
     const publisherIdx = idx(['publisher', 'imprint']);
     const notesIdx = idx(['note', 'comment']);
+    const listIdxs = headers
+      .map((h, i) => (LIST_COLUMN_NAMES.has(h) ? i : -1))
+      .filter((i) => i >= 0);
 
     const rows: Omit<
       ImportDraftRow,
@@ -521,6 +555,8 @@ export const ImportService = {
 
       const parsedIssues =
         mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
+      const listNames =
+        listIdxs.length > 0 ? parseListNames(listIdxs.map((idx) => cols[idx])) : undefined;
       const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
       const sharedFields = {
         mediaType,
@@ -529,6 +565,7 @@ export const ImportService = {
         notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
         ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
         ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
+        listNames,
         creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
         publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
       };
@@ -649,8 +686,42 @@ export const ImportService = {
     return attachDuplicateDetection(rows, existingTitles);
   },
 
-  commitImport(existingTitles: Title[], rows: ImportDraftRow[]): ImportCommitResult {
+  commitImport(
+    existingTitles: Title[],
+    rows: ImportDraftRow[],
+    existingLists: List[] = [],
+  ): ImportCommitResult {
     const nextTitles = [...existingTitles];
+    const nextLists = [...existingLists];
+    const listIdByLowerName = new Map<string, string>();
+    for (const list of nextLists) {
+      listIdByLowerName.set(list.name.trim().toLowerCase(), list.id);
+    }
+
+    const resolveListIds = (names: string[] | undefined): string[] => {
+      if (!names || names.length === 0) return [];
+      const resolved: string[] = [];
+      for (const raw of names) {
+        const name = raw.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        let id = listIdByLowerName.get(key);
+        if (!id) {
+          const color = LIST_COLORS[nextLists.length % LIST_COLORS.length];
+          const createdList: List = {
+            id: generateId('list'),
+            name,
+            color,
+          };
+          nextLists.push(createdList);
+          listIdByLowerName.set(key, createdList.id);
+          id = createdList.id;
+        }
+        if (!resolved.includes(id)) resolved.push(id);
+      }
+      return resolved;
+    };
+
     const createdByKey = new Map<string, string>();
     let created = 0;
     let merged = 0;
@@ -661,6 +732,8 @@ export const ImportService = {
         skipped++;
         continue;
       }
+
+      const importedListIds = resolveListIds(row.listNames);
 
       const holding: Holding = {
         id: generateId('h'),
@@ -679,6 +752,7 @@ export const ImportService = {
           nextTitles[idx] = {
             ...existing,
             holdings: [...existing.holdings, holding],
+            listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
           continue;
@@ -694,6 +768,7 @@ export const ImportService = {
           nextTitles[idx] = {
             ...existing,
             holdings: [...existing.holdings, holding],
+            listIds: unionListIds(existing.listIds, importedListIds),
           };
           merged++;
           continue;
@@ -706,6 +781,7 @@ export const ImportService = {
         title: row.title,
         year: row.year,
         holdings: [holding],
+        listIds: importedListIds,
         candidate: row.autoMatchCandidate,
         confidenceThreshold: 0.85,
         metadataHints: {
@@ -725,6 +801,7 @@ export const ImportService = {
 
     return {
       titles: nextTitles,
+      lists: nextLists,
       created,
       merged,
       skipped,
