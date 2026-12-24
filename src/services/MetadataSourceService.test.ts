@@ -393,4 +393,229 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.candidates[0].title).toBe('Piranesi');
     });
   });
+
+  describe('enrichCandidate (TMDB detail lookups)', () => {
+    it('enriches a live TMDB movie candidate with directors, top 8 cast, runtime, and genres', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            runtime: 128,
+            genres: [{ id: 16, name: 'Animation' }, { id: 28, name: 'Action' }],
+            overview: 'Detailed movie synopsis.',
+            vote_average: 8.6,
+            credits: {
+              crew: [
+                { name: 'Phil Lord', job: 'Producer' },
+                { name: 'Bob Persichetti', job: 'Director' },
+                { name: 'Peter Ramsey', job: 'Director' },
+                { name: 'Rodney Rothman', job: 'Director' },
+              ],
+              cast: Array.from({ length: 10 }, (_, i) => ({ name: `Actor ${i + 1}` })),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const baseCandidate = {
+        externalId: 'tmdb-movie-324857',
+        source: 'TMDB' as const,
+        mediaType: 'movie' as const,
+        title: 'Spider-Verse',
+        year: 2018,
+        confidence: 0.95,
+        subtitle: 'TMDB Movie · 2018',
+        coverGradient: 'grad',
+        coverAccent: '#fff',
+        coverMonogram: 'SV',
+        metadata: {
+          mediaType: 'movie' as const,
+          director: 'Unknown',
+          cast: [],
+          genres: [],
+          synopsis: '',
+        },
+      };
+
+      const { candidate, enriched } = await MetadataSourceService.enrichCandidate(baseCandidate);
+
+      expect(enriched).toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.themoviedb.org/3/movie/324857?api_key=user-tmdb-key&append_to_response=credits',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(candidate.metadata).toEqual({
+        mediaType: 'movie',
+        director: 'Bob Persichetti, Peter Ramsey, Rodney Rothman',
+        cast: ['Actor 1', 'Actor 2', 'Actor 3', 'Actor 4', 'Actor 5', 'Actor 6', 'Actor 7', 'Actor 8'],
+        runtimeMinutes: 128,
+        genres: ['Animation', 'Action'],
+        rating: 8.6,
+        synopsis: 'Detailed movie synopsis.',
+      });
+    });
+
+    it('enriches a live TMDB TV candidate with creator, cast, totalSeasons, genres, and mapped status', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              number_of_seasons: 5,
+              status: 'Canceled',
+              type: 'Scripted',
+              created_by: [{ name: 'Creator One' }, { name: 'Creator Two' }],
+              genres: [{ id: 18, name: 'Drama' }],
+              credits: {
+                cast: [{ name: 'Lead A' }, { name: 'Lead B' }],
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              number_of_seasons: 1,
+              status: 'Ended',
+              type: 'Miniseries',
+              created_by: [{ name: 'Mini Creator' }],
+              credits: { cast: [] },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const baseTv = {
+        externalId: 'tmdb-tv-12345',
+        source: 'TMDB' as const,
+        mediaType: 'tv' as const,
+        title: 'Example Show',
+        year: 2020,
+        confidence: 0.92,
+        subtitle: 'TMDB TV Series · 2020',
+        coverGradient: 'grad',
+        coverAccent: '#fff',
+        coverMonogram: 'ES',
+        metadata: {
+          mediaType: 'tv' as const,
+          creator: 'Unknown',
+          cast: [],
+          totalSeasons: 1,
+          status: 'Unknown' as const,
+          genres: [],
+          synopsis: 'Existing synopsis',
+        },
+      };
+
+      const canceled = await MetadataSourceService.enrichCandidate(baseTv);
+      expect(canceled.enriched).toBe(true);
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        'https://api.themoviedb.org/3/tv/12345?api_key=user-tmdb-key&append_to_response=credits',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(canceled.candidate.metadata).toMatchObject({
+        mediaType: 'tv',
+        creator: 'Creator One, Creator Two',
+        cast: ['Lead A', 'Lead B'],
+        totalSeasons: 5,
+        status: 'Ended',
+        genres: ['Drama'],
+        synopsis: 'Existing synopsis',
+      });
+
+      const miniseries = await MetadataSourceService.enrichCandidate(baseTv);
+      expect(miniseries.enriched).toBe(true);
+      expect(miniseries.candidate.metadata).toMatchObject({
+        creator: 'Mini Creator',
+        totalSeasons: 1,
+        status: 'Limited Series',
+      });
+    });
+
+    it('falls back to the original candidate with enriched=false when detail fetch fails', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response('Server Error', { status: 500 })),
+      );
+
+      const baseCandidate = {
+        externalId: 'tmdb-movie-99',
+        source: 'TMDB' as const,
+        mediaType: 'movie' as const,
+        title: 'Fallback Film',
+        confidence: 0.9,
+        subtitle: 'TMDB Movie',
+        coverGradient: 'grad',
+        coverAccent: '#fff',
+        coverMonogram: 'FF',
+        metadata: {
+          mediaType: 'movie' as const,
+          director: 'Unknown',
+          cast: [],
+          genres: [],
+          synopsis: 'Basic summary',
+        },
+      };
+
+      const result = await MetadataSourceService.enrichCandidate(baseCandidate);
+      expect(result.enriched).toBe(false);
+      expect(result.candidate).toBe(baseCandidate);
+    });
+
+    it('no-ops without calling fetch for non-TMDB or simulated TMDB candidates', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const fetchMock = vi.fn<typeof fetch>();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const simulated = {
+        externalId: 'tmdb-sim-1',
+        source: 'TMDB' as const,
+        mediaType: 'movie' as const,
+        title: 'Sim Film',
+        confidence: 0.9,
+        subtitle: 'Simulated TMDB match',
+        coverGradient: 'grad',
+        coverAccent: '#fff',
+        coverMonogram: 'SF',
+        metadata: {
+          mediaType: 'movie' as const,
+          director: 'Sample Director',
+          cast: ['Lead'],
+          genres: ['Drama'],
+          synopsis: 'Simulated',
+        },
+      };
+
+      const nonTmdb = {
+        ...simulated,
+        externalId: 'ol-works-OL1W',
+        source: 'Open Library' as const,
+        mediaType: 'book' as const,
+        metadata: {
+          mediaType: 'book' as const,
+          authors: ['Author'],
+          publisher: 'Press',
+          genres: [],
+          synopsis: '',
+        },
+      };
+
+      expect(await MetadataSourceService.enrichCandidate(simulated)).toEqual({
+        candidate: simulated,
+        enriched: true,
+      });
+      expect(await MetadataSourceService.enrichCandidate(nonTmdb)).toEqual({
+        candidate: nonTmdb,
+        enriched: true,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

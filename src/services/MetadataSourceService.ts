@@ -1,15 +1,19 @@
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import {
+  applyTmdbDetails,
   mapComicVineResults,
   mapMusicBrainzResults,
   mapOpenLibraryResults,
   mapTmdbResults,
+  parseTmdbExternalId,
   searchFallbackCatalog,
   type ComicVineSearchPayload,
   type MetadataSearchResponse,
   type MusicBrainzSearchPayload,
   type OpenLibrarySearchPayload,
+  type TmdbMovieDetailPayload,
   type TmdbSearchPayload,
+  type TmdbTvDetailPayload,
 } from '../domain/metadata';
 import type { MediaType, MetadataCandidate, MetadataSourceName } from '../domain/types';
 import { MEDIA_TYPE_META } from '../domain/types';
@@ -213,5 +217,40 @@ export const MetadataSourceService = {
     return fetchLiveOrFallback<MusicBrainzSearchPayload>(source, url, clean, mediaType, (payload) =>
       mapMusicBrainzResults(payload, clean),
     );
+  },
+
+  async enrichCandidate(
+    candidate: MetadataCandidate,
+  ): Promise<{ candidate: MetadataCandidate; enriched: boolean }> {
+    if (candidate.source !== 'TMDB') {
+      return { candidate, enriched: true };
+    }
+
+    const parsed = parseTmdbExternalId(candidate.externalId);
+    if (!parsed) {
+      return { candidate, enriched: true };
+    }
+
+    const tmdbKey = SettingsService.getTmdbApiKey();
+    if (!tmdbKey) {
+      return { candidate, enriched: false };
+    }
+
+    const url = `${TMDB_BASE_URL}/${parsed.mediaType}/${parsed.id}?api_key=${encodeURIComponent(tmdbKey)}&append_to_response=credits`;
+    try {
+      const payload = await fetchJsonWithTimeout<TmdbMovieDetailPayload | TmdbTvDetailPayload>(
+        url,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        },
+      );
+      return {
+        candidate: applyTmdbDetails(candidate, payload),
+        enriched: true,
+      };
+    } catch {
+      return { candidate, enriched: false };
+    }
   },
 };

@@ -24,6 +24,11 @@ export function useMetadataSearch(mediaType: MediaType, initialQuery = '') {
     [mediaType, query],
   );
 
+  const enrichCandidate = useCallback(
+    (candidate: MetadataCandidate) => MetadataSourceService.enrichCandidate(candidate),
+    [],
+  );
+
   const reset = useCallback(() => {
     requestIdRef.current += 1;
     setSearching(false);
@@ -38,6 +43,7 @@ export function useMetadataSearch(mediaType: MediaType, initialQuery = '') {
     results,
     notice,
     runSearch,
+    enrichCandidate,
     reset,
   };
 }

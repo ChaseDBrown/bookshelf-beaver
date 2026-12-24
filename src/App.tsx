@@ -182,9 +182,18 @@ export function App() {
     if (ok && target) notify(`Deleted "${target.title}"`);
   };
 
-  const handleCreateTitle = async (newTitle: Title) => {
+  const handleCreateTitle = async (
+    newTitle: Title,
+    options?: { detailsUnavailable?: boolean },
+  ) => {
     const ok = await persistTitles([newTitle, ...titles]);
-    if (ok) notify(`Added "${newTitle.title}"`);
+    if (ok) {
+      notify(
+        options?.detailsUnavailable
+          ? `Added "${newTitle.title}" (full details unavailable)`
+          : `Added "${newTitle.title}"`,
+      );
+    }
   };
 
   const handleCreateList = async () => {
