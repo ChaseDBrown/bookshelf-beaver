@@ -166,6 +166,7 @@ export interface MetadataCandidate {
   coverGradient: string;
   coverAccent: string;
   coverMonogram: string;
+  coverImageUrl?: string;
   metadata: MediaMetadata;
 }
 

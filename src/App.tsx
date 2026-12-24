@@ -212,7 +212,6 @@ export function App() {
   const handleStartFresh = async () => {
     await CollectionService.clearCollection();
     SettingsService.setDemoMode(false);
-    SettingsService.setSimulatedMatchesEnabled(false);
     setTitles([]);
     setLists([]);
     setShelves([]);
@@ -227,7 +226,6 @@ export function App() {
     try {
       const state = await CollectionService.resetToSeed();
       SettingsService.setDemoMode(true);
-      SettingsService.setSimulatedMatchesEnabled(true);
       setTitles(state.titles);
       setLists(state.lists);
       setShelves(state.shelves);
@@ -651,6 +649,7 @@ export function App() {
         <ImportWizardModal
           existingTitles={titles}
           existingLists={lists}
+          demoMode={demoMode}
           onClose={() => setShowImportModal(false)}
           onCommit={async (nextTitles, nextLists, summary) => {
             const titlesOk = await persistTitles(nextTitles);

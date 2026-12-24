@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   BookMarked,
@@ -7,6 +8,7 @@ import {
   FileSpreadsheet,
   FolderOpen,
   GitMerge,
+  Loader2,
   Sparkles,
   Upload,
   X,
@@ -22,6 +24,7 @@ import {
   type Title,
 } from '../domain/types';
 import { IMPORT_SOURCE_PRESETS, ImportService } from '../services/ImportService';
+import { SettingsService } from '../services/SettingsService';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 function getSourceIcon(kind: ImportSourceKind) {
@@ -33,11 +36,13 @@ function getSourceIcon(kind: ImportSourceKind) {
 export function ImportWizardModal({
   existingTitles,
   existingLists,
+  demoMode,
   onClose,
   onCommit,
 }: {
   existingTitles: Title[];
   existingLists: List[];
+  demoMode: boolean;
   onClose: () => void;
   onCommit: (nextTitles: Title[], nextLists: List[], summary: string) => void;
 }) {
@@ -48,18 +53,89 @@ export function ImportWizardModal({
   const [fileName, setFileName] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [matchProgress, setMatchProgress] = useState<{
+    completed: number;
+    total: number;
+    running: boolean;
+  } | null>(null);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const matchAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === sourceKind)!;
 
+  const cancelMatching = () => {
+    matchAbortRef.current?.abort();
+    matchAbortRef.current = null;
+    setMatchProgress((prev) => (prev ? { ...prev, running: false } : null));
+  };
+
+  useEffect(() => {
+    return () => {
+      matchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const startLiveTmdbMatching = (draftRows: ImportDraftRow[]) => {
+    cancelMatching();
+    setMatchError(null);
+    if (!SettingsService.getTmdbApiKey()) {
+      setMatchProgress(null);
+      return;
+    }
+
+    const eligibleKeys = new Set<string>();
+    for (const row of draftRows) {
+      if ((row.mediaType === 'movie' || row.mediaType === 'tv') && !row.existingTitleId) {
+        eligibleKeys.add(`${row.mediaType}::${row.title.toLowerCase()}::${row.year ?? ''}`);
+      }
+    }
+    if (eligibleKeys.size === 0) {
+      setMatchProgress(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    matchAbortRef.current = controller;
+    setMatchProgress({ completed: 0, total: eligibleKeys.size, running: true });
+
+    void ImportService.matchImportedRowsWithTmdb(draftRows, {
+      signal: controller.signal,
+      onGroupResult: ({ rowIds, candidate, completed, total }) => {
+        if (controller.signal.aborted) return;
+        const idSet = new Set(rowIds);
+        setRows((prev) =>
+          prev.map((row) =>
+            idSet.has(row.id) ? { ...row, autoMatchCandidate: candidate } : row,
+          ),
+        );
+        setMatchProgress({ completed, total, running: completed < total });
+      },
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.authErrorNotice) {
+        setMatchError(result.authErrorNotice);
+      }
+      setMatchProgress((prev) =>
+        prev ? { completed: result.completed, total: result.total, running: false } : null,
+      );
+    });
+  };
+
+  const enterPreviewStep = (parsed: ImportDraftRow[], label: string) => {
+    setRows(parsed);
+    setFileName(label);
+    setStep(2);
+    startLiveTmdbMatching(parsed);
+  };
+
   const handleLoadSample = (kind: ImportSourceKind = sourceKind) => {
+    if (!demoMode) return;
     setSourceKind(kind);
     setScanError(null);
     const parsed = ImportService.loadSamplePreset(kind, existingTitles);
-    setRows(parsed);
-    setFileName(`sample-${kind}`);
-    setStep(2);
+    enterPreviewStep(parsed, `sample-${kind}`);
   };
 
   const handleFolderSelected = async (fileList: FileList | null) => {
@@ -77,9 +153,7 @@ export function ImportWizardModal({
           : sourceKind === 'cbz_folder'
             ? await ImportService.importComicFiles(files, existingTitles)
             : await ImportService.importMp3Files(files, existingTitles);
-      setRows(parsed);
-      setFileName(folderLabel);
-      setStep(2);
+      enterPreviewStep(parsed, folderLabel);
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Folder scan failed.');
     } finally {
@@ -93,9 +167,7 @@ export function ImportWizardModal({
     reader.onload = () => {
       const text = String(reader.result ?? '');
       const parsed = ImportService.parseCsvText(sourceKind, text, existingTitles);
-      setRows(parsed);
-      setFileName(file.name);
-      setStep(2);
+      enterPreviewStep(parsed, file.name);
     };
     reader.readAsText(file);
   };
@@ -197,7 +269,9 @@ export function ImportWizardModal({
                 {selectedPreset.acceptsCsv ? (
                   <>
                     <div style={{ fontWeight: 650 }}>
-                      Upload a {selectedPreset.label} file — or try a sample preset
+                      {demoMode
+                        ? `Upload a ${selectedPreset.label} file — or try a sample preset`
+                        : `Upload a ${selectedPreset.label} file`}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                       Columns: {selectedPreset.sampleCsvHeader}
@@ -213,13 +287,18 @@ export function ImportWizardModal({
                           if (file) handleCsvFile(file);
                         }}
                       />
-                      <button className="btn" onClick={() => fileInputRef.current?.click()}>
+                      <button
+                        className={demoMode ? 'btn' : 'btn btn-primary'}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
                         Choose CSV File
                       </button>
-                      <button className="btn btn-primary" onClick={() => handleLoadSample()}>
-                        <Sparkles size={14} />
-                        Load Sample {selectedPreset.label}
-                      </button>
+                      {demoMode && (
+                        <button className="btn btn-primary" onClick={() => handleLoadSample()}>
+                          <Sparkles size={14} />
+                          Load Sample {selectedPreset.label}
+                        </button>
+                      )}
                     </div>
                   </>
                 ) : (
@@ -286,14 +365,16 @@ export function ImportWizardModal({
                         {scanError}
                       </div>
                     )}
-                    <button
-                      className="btn btn-ghost"
-                      style={{ marginTop: 6 }}
-                      onClick={() => handleLoadSample()}
-                    >
-                      <Sparkles size={14} />
-                      Run Sample {selectedPreset.label}
-                    </button>
+                    {demoMode && (
+                      <button
+                        className="btn btn-ghost"
+                        style={{ marginTop: 6 }}
+                        onClick={() => handleLoadSample()}
+                      >
+                        <Sparkles size={14} />
+                        Run Sample {selectedPreset.label}
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -311,11 +392,36 @@ export function ImportWizardModal({
                     Existing Titles default to <strong>Smart Merge</strong> (attaches the new Holding without duplicating the Title).
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {matchProgress?.running && (
+                    <span className="badge badge-neutral" aria-live="polite">
+                      <Loader2 size={11} className="spin" />
+                      Matching with TMDB: {matchProgress.completed} / {matchProgress.total}
+                    </span>
+                  )}
                   <span className="badge badge-accent">{mergeCount} merge</span>
                   <span className="badge badge-physical">{createCount} new</span>
                 </div>
               </div>
+
+              {matchError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--surface-hover)',
+                    color: 'var(--danger)',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                  <span>{matchError}</span>
+                </div>
+              )}
 
               {rows.length === 0 ? (
                 <div className="empty-state">
@@ -441,7 +547,13 @@ export function ImportWizardModal({
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
           <div>
             {step > 1 && (
-              <button className="btn btn-ghost" onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3)}>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  if (step === 2) cancelMatching();
+                  setStep((s) => (s - 1) as 1 | 2 | 3);
+                }}
+              >
                 <ArrowLeft size={14} />
                 Back
               </button>

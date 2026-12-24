@@ -293,6 +293,8 @@ export function AddTitleModal({
                                 accent={cand.coverAccent}
                                 monogram={cand.coverMonogram}
                                 mediaType={cand.mediaType}
+                                imageUrl={cand.coverImageUrl}
+                                alt={cand.title}
                                 size="mini"
                               />
                               <div style={{ minWidth: 0 }}>

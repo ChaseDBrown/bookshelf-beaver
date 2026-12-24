@@ -11,7 +11,6 @@ import type { ThemeId } from '../domain/types';
 export const SETTINGS_STORAGE_KEY = 'bookshelf-beaver:settings';
 export const THEME_STORAGE_KEY = 'bookshelf-beaver:theme';
 export const DEMO_MODE_STORAGE_KEY = 'bookshelf-beaver:demo-mode';
-export const SIMULATED_MATCHES_STORAGE_KEY = 'bookshelf-beaver:simulated-matches';
 export const SORT_STORAGE_KEY = 'bookshelf-beaver:sort:v2';
 export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
 
@@ -160,14 +159,6 @@ export const SettingsService = {
 
   setDemoMode(enabled: boolean): boolean {
     return writeBooleanFlag(DEMO_MODE_STORAGE_KEY, enabled);
-  },
-
-  isSimulatedMatchesEnabled(): boolean {
-    return readBooleanFlag(SIMULATED_MATCHES_STORAGE_KEY, true);
-  },
-
-  setSimulatedMatchesEnabled(enabled: boolean): boolean {
-    return writeBooleanFlag(SIMULATED_MATCHES_STORAGE_KEY, enabled);
   },
 
   getSortPreference(): SortPreference {

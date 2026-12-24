@@ -345,3 +345,135 @@ test('Holding notes are always editable, support Save and Enter, and can be clea
     dialog.locator('.holding-card').filter({ hasText: 'Prime Video' }).getByLabel('Notes'),
   ).toHaveValue('');
 });
+
+test('non-demo mode hides samples and simulated match toggle, matches CSV via TMDB, and renders posters with fallback', async ({
+  page,
+}) => {
+  const tinySvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"><rect width="2" height="3" fill="#3c5d73"/></svg>';
+
+  await page.route('https://api.themoviedb.org/3/search/movie**', async (route) => {
+    const url = route.request().url();
+    if (url.includes('Interstellar')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          results: [
+            {
+              id: 157336,
+              title: 'Interstellar',
+              release_date: '2014-11-05',
+              overview: 'A team travels through a wormhole.',
+              vote_average: 8.4,
+              poster_path: '/interstellar.jpg',
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    if (url.includes('Broken%20Poster%20Film') || url.includes('Broken+Poster+Film')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          results: [
+            {
+              id: 999999,
+              title: 'Broken Poster Film',
+              release_date: '2020-01-01',
+              overview: 'Poster URL intentionally returns 404.',
+              poster_path: '/broken.jpg',
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ results: [] }),
+    });
+  });
+
+  await page.route('https://image.tmdb.org/t/p/w342/interstellar.jpg', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: tinySvg,
+    });
+  });
+
+  await page.route('https://image.tmdb.org/t/p/w342/broken.jpg', async (route) => {
+    await route.fulfill({ status: 404, body: 'Not Found' });
+  });
+
+  // Leave demo mode via Start Fresh
+  await page.getByRole('complementary').getByRole('button', { name: 'Start Fresh' }).click();
+  const startFreshDialog = page.getByRole('dialog', { name: /Start Fresh/i });
+  await startFreshDialog.getByRole('button', { name: 'Start Fresh', exact: true }).click();
+  await expect(page.getByText('Cleared collection and left demo mode')).toBeVisible();
+
+  // Settings should not expose a simulated matches toggle; save a TMDB API key
+  await page.getByRole('complementary').getByRole('button', { name: 'Settings' }).click();
+  const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settingsDialog.getByText(/Simulated & fallback Metadata Source matches/i)).toHaveCount(0);
+  await settingsDialog.getByLabel('TMDB API Key (optional)').fill('e2e-tmdb-key');
+  await settingsDialog.getByRole('button', { name: 'Save Settings' }).click();
+  await expect(settingsDialog).toHaveCount(0);
+
+  // Import Wizard should hide sample preset buttons outside demo mode
+  await page.getByRole('banner').getByRole('button', { name: 'Import', exact: true }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import Media' });
+  await expect(importDialog.getByRole('button', { name: /Load Sample/i })).toHaveCount(0);
+
+  // Upload a Movies CSV and verify live TMDB matches appear in Step 2
+  const csv = [
+    'title,year,kind,format',
+    'Interstellar,2014,physical,4K Blu-ray',
+    'Broken Poster Film,2020,physical,DVD',
+  ].join('\n');
+  await importDialog.locator('input[type="file"][accept=".csv,text/csv"]').setInputFiles({
+    name: 'movies.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+
+  await expect(
+    importDialog.getByRole('row', { name: /Interstellar/ }).getByText(/TMDB \(99%\)/),
+  ).toBeVisible();
+  await expect(
+    importDialog.getByRole('row', { name: /Broken Poster Film/ }).getByText(/TMDB \(99%\)/),
+  ).toBeVisible();
+
+  await importDialog.getByRole('button', { name: 'Review Summary' }).click();
+  await importDialog.getByRole('button', { name: 'Import 2 Items' }).click();
+  await expect(importDialog).toHaveCount(0);
+
+  // Verify live poster image renders in list view and broken poster falls back to monogram
+  await page.getByRole('complementary').getByRole('button', { name: /^Movies\b/ }).click();
+  const interstellarRow = page.getByRole('row', { name: /Interstellar/ });
+  await expect(interstellarRow.locator('img.poster-img')).toHaveAttribute(
+    'src',
+    'https://image.tmdb.org/t/p/w342/interstellar.jpg',
+  );
+  const brokenRow = page.getByRole('row', { name: /Broken Poster Film/ });
+  await expect(brokenRow.locator('img.poster-img')).toHaveCount(0);
+  await expect(brokenRow.locator('.mini-cover')).toContainText('BP');
+
+  // Verify poster image in cover grid and detail modal
+  await page.getByRole('group', { name: 'View mode' }).getByTitle('Cover Grid').click();
+  const interstellarCard = page.getByRole('button', { name: /Interstellar/ });
+  await expect(interstellarCard.locator('img.poster-img')).toHaveAttribute(
+    'src',
+    'https://image.tmdb.org/t/p/w342/interstellar.jpg',
+  );
+  await interstellarCard.click();
+  const detailDialog = page.getByRole('dialog');
+  await expect(detailDialog.locator('.detail-poster img.poster-img')).toHaveAttribute(
+    'src',
+    'https://image.tmdb.org/t/p/w342/interstellar.jpg',
+  );
+});
