@@ -4,6 +4,8 @@ A zero-backend, browser-based personal media collection catalog for tracking phy
 
 All collection data lives locally in your browser's IndexedDB — no backend server, database setup, or account is required to get started.
 
+**Live app:** https://chasedbrown.github.io/bookshelf-beaver/
+
 ## Features
 
 - **Multi-media catalog**: Track **Titles** across Movies, TV Shows, Books, Comic Series, Video Games, and Music **Albums** (including individual tracks).
@@ -31,6 +33,13 @@ Bookshelf Beaver builds to a static site that runs entirely in a modern browser 
 3. Optionally open **Settings** to add a TMDB API key, Comic Vine API key, or Google OAuth Client ID for live metadata lookups and Google Drive Backup.
 
 > Static builds default to the `/bookshelf-beaver/` base path for GitHub Pages project sites. Override with `VITE_BASE_PATH=/` when serving from a root path or custom domain.
+
+### Deployment (GitHub Pages)
+
+Pushes to `main` (or manual runs via `workflow_dispatch`) build, verify (`npm run verify`), and deploy `dist/` to GitHub Pages via [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
+- Set **Settings → Pages → Source** to **GitHub Actions**.
+- *(Optional)* Set `VITE_GOOGLE_CLIENT_ID` under **Settings → Secrets and variables → Actions → Variables** to enable a default Google OAuth Client ID for the hosted build (users can still override it in in-app **Settings**).
 
 ### Local development setup
 
