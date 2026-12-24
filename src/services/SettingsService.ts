@@ -1,5 +1,7 @@
 import {
   DEFAULT_SORT,
+  SORT_DIRECTIONS,
+  SORT_FIELDS,
   type SortDirection,
   type SortField,
   type SortPreference,
@@ -14,15 +16,6 @@ export const SORT_STORAGE_KEY = 'bookshelf-beaver:sort';
 export const DEFAULT_THEME: ThemeId = 'warm-bookshelf';
 
 const VALID_THEMES: readonly ThemeId[] = ['cinema-dark', 'warm-bookshelf', 'clean-catalog'];
-const VALID_SORT_FIELDS: readonly SortField[] = [
-  'default',
-  'title',
-  'year',
-  'creator',
-  'type',
-  'match',
-];
-const VALID_SORT_DIRECTIONS: readonly SortDirection[] = ['asc', 'desc'];
 
 export interface AppSettings {
   tmdbApiKey: string;
@@ -184,10 +177,10 @@ export const SettingsService = {
     try {
       const parsed = JSON.parse(raw) as Partial<SortPreference>;
       const validField =
-        typeof parsed.field === 'string' && VALID_SORT_FIELDS.includes(parsed.field as SortField);
+        typeof parsed.field === 'string' && SORT_FIELDS.includes(parsed.field as SortField);
       const validDirection =
         typeof parsed.direction === 'string' &&
-        VALID_SORT_DIRECTIONS.includes(parsed.direction as SortDirection);
+        SORT_DIRECTIONS.includes(parsed.direction as SortDirection);
       if (validField && validDirection) {
         return { field: parsed.field as SortField, direction: parsed.direction as SortDirection };
       }

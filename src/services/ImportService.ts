@@ -463,19 +463,28 @@ export const ImportService = {
     if (lines.length < 2) return [];
 
     const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
-    const idx = (names: string[]) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+    const idx = (names: string[], excludeIdx = -1) =>
+      headers.findIndex((h, i) => i !== excludeIdx && names.some((n) => h.includes(n)));
 
     const titleIdx = idx(['title', 'name', 'album', 'game']);
     const typeIdx = idx(['type', 'media']);
     const yearIdx = idx(['year', 'release']);
     const kindIdx = idx(['kind', 'ownership', 'format_type']);
     const isMoviesTv = sourceKind === 'movies_tv_csv';
-    const platformIdx = isMoviesTv
-      ? idx(['platform', 'format', 'console'])
-      : idx(['platform', 'format', 'console', 'store']);
     const digitalSourceIdx = isMoviesTv
-      ? idx(['digital_source', 'digital source', 'source', 'streaming', 'store'])
+      ? idx([
+          'digital_source',
+          'digital source',
+          'digital_platform',
+          'digital platform',
+          'source',
+          'streaming',
+          'store',
+        ])
       : -1;
+    const platformIdx = isMoviesTv
+      ? idx(['platform', 'format', 'console'], digitalSourceIdx)
+      : idx(['platform', 'format', 'console', 'store']);
     const seasonsIdx = idx(['season']);
     const issuesIdx = idx(['issue']);
     const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
@@ -524,7 +533,7 @@ export const ImportService = {
         publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
       };
 
-      if (isMoviesTv && !rawFormat && digitalSources.length > 0) {
+      const pushDigitalRows = () => {
         for (const source of digitalSources) {
           rows.push({
             id: generateId('imp'),
@@ -533,6 +542,10 @@ export const ImportService = {
             platformOrFormat: source,
           });
         }
+      };
+
+      if (isMoviesTv && !rawFormat && digitalSources.length > 0) {
+        pushDigitalRows();
         continue;
       }
 
@@ -581,14 +594,7 @@ export const ImportService = {
       });
 
       if (isMoviesTv && digitalSources.length > 0) {
-        for (const source of digitalSources) {
-          rows.push({
-            id: generateId('imp'),
-            ...sharedFields,
-            holdingKind: 'digital',
-            platformOrFormat: source,
-          });
-        }
+        pushDigitalRows();
       }
     }
 

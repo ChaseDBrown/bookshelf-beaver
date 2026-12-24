@@ -1482,7 +1482,8 @@ button {
   align-items: center;
 }
 
-.backup-prompt-body {
+.backup-prompt-body,
+.settings-action-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
