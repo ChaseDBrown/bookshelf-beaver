@@ -298,3 +298,50 @@ test('adds a Comic Series with overlapping Issue Holdings and manages Creator Ru
   await page.keyboard.press('Escape');
   await expect(detail).toHaveCount(0);
 });
+
+test('Holding notes are always editable, support Save and Enter, and can be cleared', async ({
+  page,
+}) => {
+  await page.getByRole('complementary').getByRole('button', { name: /^TV Shows\b/ }).click();
+  await page.getByRole('row', { name: /Better Call Saul/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Better Call Saul' });
+  await expect(dialog).toBeVisible();
+
+  const primeCard = dialog.locator('.holding-card').filter({ hasText: 'Prime Video' });
+  const notesInput = primeCard.getByLabel('Notes');
+  await expect(notesInput).toBeVisible();
+  await expect(primeCard.getByRole('button', { name: 'Save' })).toHaveCount(0);
+
+  // Edit and persist with Save button
+  await notesInput.fill('Watch in 4K HDR');
+  await expect(primeCard.getByRole('button', { name: 'Save' })).toBeVisible();
+  await primeCard.getByRole('button', { name: 'Save' }).click();
+  await expect(primeCard.getByRole('button', { name: 'Save' })).toHaveCount(0);
+
+  // Edit and persist with Enter
+  await notesInput.fill('Updated via Enter');
+  await notesInput.press('Enter');
+  await expect(primeCard.getByRole('button', { name: 'Save' })).toHaveCount(0);
+
+  // Close and reopen to confirm persistence
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('row', { name: /Better Call Saul/ }).click();
+  await expect(dialog).toBeVisible();
+  const reopenedInput = dialog
+    .locator('.holding-card')
+    .filter({ hasText: 'Prime Video' })
+    .getByLabel('Notes');
+  await expect(reopenedInput).toHaveValue('Updated via Enter');
+
+  // Clear the note and verify it stays empty after reopening
+  await reopenedInput.fill('   ');
+  await reopenedInput.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('row', { name: /Better Call Saul/ }).click();
+  await expect(
+    dialog.locator('.holding-card').filter({ hasText: 'Prime Video' }).getByLabel('Notes'),
+  ).toHaveValue('');
+});
