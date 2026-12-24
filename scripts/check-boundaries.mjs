@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function listSourceFiles(dir) {
   const fullDir = path.join(ROOT, dir);
@@ -108,6 +109,31 @@ for (const file of uiFiles) {
     if (rule.pattern.test(content)) {
       errors.push(`${rule.message} (${file})`);
     }
+  }
+}
+
+// 4. Keep README.md in sync with package.json scripts and .env.example variables
+const readmeContent = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+for (const scriptName of Object.keys(pkg.scripts ?? {})) {
+  const needle = `npm run ${scriptName}`;
+  const altNeedle = scriptName === 'test' ? 'npm test' : needle;
+  if (!readmeContent.includes(needle) && !readmeContent.includes(altNeedle)) {
+    errors.push(
+      `Script "${scriptName}" from package.json is not documented in README.md.`,
+    );
+  }
+}
+
+const envExample = readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+for (const line of envExample.split(/\r?\n/)) {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith('#')) continue;
+  const match = trimmed.match(/^(VITE_[A-Z0-9_]+)=/);
+  if (match && !readmeContent.includes(match[1])) {
+    errors.push(
+      `Environment variable "${match[1]}" from .env.example is not documented in README.md.`,
+    );
   }
 }
 
