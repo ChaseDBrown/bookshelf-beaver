@@ -17,3 +17,7 @@ Judgement-call standards for code review. Mechanical rules live in `scripts/chec
 ## Domain vocabulary
 
 - Follow `GLOSSARY.md` terms in UI copy, tests, and new API/function names.
+
+## Documentation
+
+- Update `README.md` whenever a change affects user-facing features, installation instructions, or dev build requirements (scripts, env vars, runtime versions, or optional integrations).
