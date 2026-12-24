@@ -2,12 +2,20 @@ import { MOCK_METADATA_CATALOG } from '../src/data/seed';
 import {
   buildMonogram,
   coverStyleForMediaType,
+  mapMusicBrainzResults,
+  mapOpenLibraryResults,
+  mapTmdbResults,
   parseYear,
   scoreMatch,
   searchFallbackCatalog,
   type MetadataProviderStatus,
   type MetadataSearchResponse,
+  type MusicBrainzSearchPayload,
+  type OpenLibrarySearchPayload,
+  type TmdbSearchPayload,
 } from '../src/domain/metadata';
+
+export { mapMusicBrainzResults, mapOpenLibraryResults, mapTmdbResults };
 import type { MediaType, MetadataCandidate } from '../src/domain/types';
 import { MEDIA_TYPE_META } from '../src/domain/types';
 
@@ -75,157 +83,6 @@ function finalizeConfidence(
     ...candidate,
     confidence: scored > 0 ? scored : fallbackScore,
   };
-}
-
-// --- TMDB (Movies & TV) ---
-
-interface TmdbSearchPayload {
-  results?: Array<{
-    id: number;
-    title?: string;
-    name?: string;
-    original_title?: string;
-    original_name?: string;
-    release_date?: string;
-    first_air_date?: string;
-    overview?: string;
-    vote_average?: number;
-  }>;
-}
-
-export function mapTmdbResults(
-  payload: TmdbSearchPayload,
-  query: string,
-  mediaType: 'movie' | 'tv',
-): MetadataCandidate[] {
-  const items = payload.results ?? [];
-  const style = coverStyleForMediaType(mediaType);
-
-  return items
-    .slice(0, 8)
-    .map((item): MetadataCandidate | null => {
-      const title =
-        (mediaType === 'movie'
-          ? item.title ?? item.original_title
-          : item.name ?? item.original_name)?.trim();
-      if (!title) return null;
-
-      const year = parseYear(
-        mediaType === 'movie' ? item.release_date : item.first_air_date,
-      );
-      const rating =
-        typeof item.vote_average === 'number' && item.vote_average > 0
-          ? roundOneDecimal(item.vote_average)
-          : undefined;
-      const subtitle =
-        mediaType === 'movie'
-          ? `TMDB Movie${year ? ` · ${year}` : ''}`
-          : `TMDB TV Series${year ? ` · ${year}` : ''}`;
-
-      const base: MetadataCandidate = {
-        externalId: `tmdb-${mediaType}-${item.id}`,
-        source: 'TMDB',
-        mediaType,
-        title,
-        year,
-        confidence: 0.75,
-        subtitle,
-        ...style,
-        coverMonogram: buildMonogram(title),
-        metadata:
-          mediaType === 'movie'
-            ? {
-                mediaType: 'movie',
-                director: 'Unknown',
-                cast: [],
-                genres: [],
-                rating,
-                synopsis: item.overview?.trim() ?? '',
-              }
-            : {
-                mediaType: 'tv',
-                creator: 'Unknown',
-                cast: [],
-                totalSeasons: 1,
-                status: 'Unknown',
-                genres: [],
-                rating,
-                synopsis: item.overview?.trim() ?? '',
-              },
-      };
-
-      return finalizeConfidence(query, base);
-    })
-    .filter((c): c is MetadataCandidate => c !== null)
-    .sort((a, b) => b.confidence - a.confidence);
-}
-
-// --- Open Library (Books) ---
-
-interface OpenLibrarySearchPayload {
-  docs?: Array<{
-    key?: string;
-    title?: string;
-    author_name?: string[];
-    first_publish_year?: number;
-    publisher?: string[];
-    isbn?: string[];
-    number_of_pages_median?: number;
-    subject?: string[];
-    ratings_average?: number;
-  }>;
-}
-
-export function mapOpenLibraryResults(
-  payload: OpenLibrarySearchPayload,
-  query: string,
-): MetadataCandidate[] {
-  const docs = payload.docs ?? [];
-  const style = coverStyleForMediaType('book');
-
-  return docs
-    .slice(0, 8)
-    .map((doc): MetadataCandidate | null => {
-      const title = doc.title?.trim();
-      if (!title) return null;
-
-      const authors = doc.author_name?.filter(Boolean).slice(0, 5) ?? [];
-      const subtitle =
-        authors.length > 0 ? authors.join(', ') : 'Open Library Book';
-      const externalKey = (doc.key ?? title)
-        .replace(/^\/+/, '')
-        .replace(/[^a-zA-Z0-9_-]+/g, '-');
-      const rating =
-        typeof doc.ratings_average === 'number' && doc.ratings_average > 0
-          ? roundOneDecimal(doc.ratings_average)
-          : undefined;
-
-      const base: MetadataCandidate = {
-        externalId: `ol-${externalKey}`,
-        source: 'Open Library',
-        mediaType: 'book',
-        title,
-        year: parseYear(doc.first_publish_year),
-        confidence: 0.75,
-        subtitle,
-        ...style,
-        coverMonogram: buildMonogram(title),
-        metadata: {
-          mediaType: 'book',
-          authors: authors.length > 0 ? authors : ['Unknown'],
-          publisher: doc.publisher?.[0] ?? 'Unknown',
-          isbn: doc.isbn?.[0],
-          pageCount: doc.number_of_pages_median,
-          genres: doc.subject?.filter(Boolean).slice(0, 4) ?? [],
-          rating,
-          synopsis: '',
-        },
-      };
-
-      return finalizeConfidence(query, base);
-    })
-    .filter((c): c is MetadataCandidate => c !== null)
-    .sort((a, b) => b.confidence - a.confidence);
 }
 
 // --- IGDB (Video Games) ---
@@ -310,81 +167,6 @@ export function mapIgdbResults(
       };
 
       return finalizeConfidence(query, base);
-    })
-    .filter((c): c is MetadataCandidate => c !== null)
-    .sort((a, b) => b.confidence - a.confidence);
-}
-
-// --- MusicBrainz (Music Albums) ---
-
-interface MusicBrainzSearchPayload {
-  'release-groups'?: Array<{
-    id: string;
-    title?: string;
-    'first-release-date'?: string;
-    'primary-type'?: string;
-    score?: number;
-    'artist-credit'?: Array<{
-      name?: string;
-      artist?: { name?: string };
-    }>;
-    tags?: Array<{ name?: string }>;
-  }>;
-}
-
-export function mapMusicBrainzResults(
-  payload: MusicBrainzSearchPayload,
-  query: string,
-): MetadataCandidate[] {
-  const groups = payload['release-groups'] ?? [];
-  const style = coverStyleForMediaType('music');
-
-  return groups
-    .slice(0, 8)
-    .map((rg): MetadataCandidate | null => {
-      const title = rg.title?.trim();
-      if (!title) return null;
-
-      const artists =
-        rg['artist-credit']
-          ?.map((ac) => (ac.name ?? ac.artist?.name)?.trim())
-          .filter((name): name is string => Boolean(name)) ?? [];
-      const artist = artists.length > 0 ? artists.join(', ') : 'Unknown Artist';
-      const primaryType = rg['primary-type']?.trim();
-      const subtitle = primaryType ? `${artist} · ${primaryType}` : artist;
-      const genres =
-        rg.tags
-          ?.map((t) => t.name?.trim())
-          .filter((name): name is string => Boolean(name))
-          .slice(0, 4) ?? [];
-      const apiScore =
-        typeof rg.score === 'number' && rg.score > 0
-          ? Math.min(0.95, rg.score / 100)
-          : 0.75;
-
-      const base: MetadataCandidate = {
-        externalId: `mb-${rg.id}`,
-        source: 'MusicBrainz',
-        mediaType: 'music',
-        title,
-        year: parseYear(rg['first-release-date']),
-        confidence: apiScore,
-        subtitle,
-        ...style,
-        coverMonogram: buildMonogram(title),
-        metadata: {
-          mediaType: 'music',
-          artist,
-          label: 'Unknown',
-          genres,
-          tracklist: [],
-          synopsis: primaryType
-            ? `${primaryType} imported from MusicBrainz.`
-            : undefined,
-        },
-      };
-
-      return finalizeConfidence(query, base, apiScore);
     })
     .filter((c): c is MetadataCandidate => c !== null)
     .sort((a, b) => b.confidence - a.confidence);

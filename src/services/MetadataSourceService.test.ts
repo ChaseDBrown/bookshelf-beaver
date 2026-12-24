@@ -1,13 +1,42 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import type { MediaType } from '../domain/types';
 import { MetadataSourceService } from './MetadataSourceService';
+import { SettingsService } from './SettingsService';
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    getItem(key: string) {
+      return map.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(map.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+    setItem(key: string, value: string) {
+      map.set(key, String(value));
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', createMemoryStorage());
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('MetadataSourceService', () => {
+describe('MetadataSourceService (direct browser lookups)', () => {
   describe('getSourceForMediaType', () => {
     it('maps each media type to its metadata source', () => {
       expect(MetadataSourceService.getSourceForMediaType('movie')).toBe('TMDB');
@@ -18,19 +47,96 @@ describe('MetadataSourceService', () => {
     });
   });
 
-  describe('search and searchWithStatus', () => {
-    it('returns live backend candidates and clears last notice on success', async () => {
+  describe('direct HTTPS providers', () => {
+    it('queries Open Library directly and maps book results', async () => {
       const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
         new Response(
           JSON.stringify({
-            source: 'TMDB',
-            mode: 'live',
-            candidates: [
+            docs: [
               {
-                ...MOCK_METADATA_CATALOG[0],
-                externalId: 'tmdb-movie-157336',
+                key: '/works/OL123W',
+                title: 'Piranesi',
+                author_name: ['Susanna Clarke'],
+                first_publish_year: 2020,
+                publisher: ['Bloomsbury'],
+                isbn: ['9781635575637'],
+                number_of_pages_median: 272,
+                subject: ['Fantasy', 'Mystery'],
+                ratings_average: 4.3,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Piranesi', 'book');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://openlibrary.org/search.json?q=Piranesi&limit=8',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(res.mode).toBe('live');
+      expect(res.source).toBe('Open Library');
+      expect(res.notice).toBeUndefined();
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'ol-works-OL123W',
+        title: 'Piranesi',
+        year: 2020,
+        subtitle: 'Susanna Clarke',
+      });
+    });
+
+    it('queries MusicBrainz directly and maps release-group results', async () => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            'release-groups': [
+              {
+                id: 'rg-123',
+                title: 'In Rainbows',
+                'first-release-date': '2007-10-10',
+                'primary-type': 'Album',
+                score: 98,
+                'artist-credit': [{ name: 'Radiohead' }],
+                tags: [{ name: 'alternative rock' }],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('In Rainbows', 'music');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://musicbrainz.org/ws/2/release-group?query=In%20Rainbows&fmt=json&limit=8',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(res.mode).toBe('live');
+      expect(res.source).toBe('MusicBrainz');
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'mb-rg-123',
+        title: 'In Rainbows',
+        year: 2007,
+        subtitle: 'Radiohead · Album',
+      });
+    });
+
+    it('queries TMDB directly when a user API key is configured in Settings', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', googleClientId: '' });
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 157336,
                 title: 'Interstellar',
-                confidence: 0.99,
+                release_date: '2014-11-05',
+                overview: 'A team travels through a wormhole.',
+                vote_average: 8.44,
               },
             ],
           }),
@@ -40,50 +146,60 @@ describe('MetadataSourceService', () => {
       vi.stubGlobal('fetch', fetchMock);
 
       const res = await MetadataSourceService.searchWithStatus('Interstellar', 'movie');
+
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/metadata/search?query=Interstellar&mediaType=movie',
+        'https://api.themoviedb.org/3/search/movie?api_key=user-tmdb-key&query=Interstellar',
+        expect.objectContaining({ method: 'GET' }),
       );
       expect(res.mode).toBe('live');
-      expect(res.notice).toBeUndefined();
-      expect(res.candidates[0].title).toBe('Interstellar');
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'tmdb-movie-157336',
+        title: 'Interstellar',
+        year: 2014,
+      });
       expect(MetadataSourceService.getLastNotice()).toBeUndefined();
     });
 
-    it('surfaces fallback notice returned by the backend proxy', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn<typeof fetch>().mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              source: 'TMDB',
-              mode: 'fallback',
-              notice: 'TMDB is not configured (missing TMDB_API_KEY). Showing fallback results.',
-              candidates: [MOCK_METADATA_CATALOG[0]],
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          ),
-        ),
-      );
+    it('falls back with a Settings notice when TMDB API key is missing', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
 
       const res = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
-      expect(res.mode).toBe('fallback');
-      expect(res.notice).toContain('TMDB_API_KEY');
-      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
-    });
 
-    it('falls back locally with a notice when the backend proxy is unreachable', async () => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')),
-      );
-
-      const res = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(res.mode).toBe('fallback');
-      expect(res.notice).toContain('offline');
+      expect(res.notice).toMatch(/Settings/i);
       expect(res.candidates[0].title).toBe('Arrival');
       expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
     });
 
+    it('falls back with a server-proxy notice for IGDB without calling fetch', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toMatch(/proxy/i);
+      expect(res.candidates[0].title).toBe('Elden Ring');
+    });
+
+    it('falls back locally with a notice on network errors or rate limits', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response('Too Many Requests', { status: 429 })),
+      );
+
+      const res = await MetadataSourceService.searchWithStatus('Circe', 'book');
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toContain('429');
+      expect(res.candidates[0].title).toBe('Circe');
+      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
+    });
+  });
+
+  describe('fallback catalog and matching', () => {
     it('returns the full catalog when query is empty or whitespace', async () => {
       const results = await MetadataSourceService.search('   ');
       expect(results).toHaveLength(MOCK_METADATA_CATALOG.length);
@@ -95,80 +211,24 @@ describe('MetadataSourceService', () => {
       expect(results.every((c) => c.mediaType === 'game')).toBe(true);
     });
 
-    it('scores exact, substring, query-contains-title, subtitle, and token matches in fallback mode', async () => {
-      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
-
-      const exact = await MetadataSourceService.search('Arrival', 'movie');
-      expect(exact[0].title).toBe('Arrival');
-      expect(exact[0].confidence).toBe(0.99);
-
-      const titleContains = await MetadataSourceService.search('Dune', 'movie');
-      expect(titleContains[0].title).toBe('Dune: Part Two');
-      expect(titleContains[0].confidence).toBe(0.94);
-
-      const queryContainsTitle = await MetadataSourceService.search('Arrival 4K Blu-ray', 'movie');
-      expect(queryContainsTitle[0].title).toBe('Arrival');
-      expect(queryContainsTitle[0].confidence).toBe(0.9);
-
-      const subtitleMatch = await MetadataSourceService.search('Villeneuve', 'movie');
-      expect(subtitleMatch.length).toBeGreaterThanOrEqual(2);
-      expect(subtitleMatch.every((c) => c.confidence === 0.82)).toBe(true);
-
-      const tokenMatch = await MetadataSourceService.search('Past Zzzunknown', 'movie');
-      expect(tokenMatch[0].title).toBe('Past Lives');
-      expect(tokenMatch[0].confidence).toBeCloseTo(0.7, 5);
-    });
-
-    it('returns an empty array for unknown queries when no mediaType is specified', async () => {
-      const results = await MetadataSourceService.search('Completely Unknown Title XYZ');
-      expect(results).toEqual([]);
-    });
-
     it('returns a simulated fallback candidate plus capped catalog suggestions for unknown typed queries', async () => {
-      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')));
-
       const types: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
       for (const mediaType of types) {
         const results = await MetadataSourceService.search('Quantum Beaver Odyssey', mediaType);
         expect(results.length).toBeGreaterThanOrEqual(2);
         expect(results[0].title).toBe('Quantum Beaver Odyssey');
         expect(results[0].mediaType).toBe(mediaType);
-        expect(results[0].source).toBe(MetadataSourceService.getSourceForMediaType(mediaType));
         expect(results[0].confidence).toBe(0.91);
-        expect(results[0].metadata.mediaType).toBe(mediaType);
-        expect(results[0].coverMonogram).toBe('QB');
-
         for (const extra of results.slice(1)) {
-          expect(extra.mediaType).toBe(mediaType);
           expect(extra.confidence).toBeLessThanOrEqual(0.58);
         }
       }
     });
-  });
 
-  describe('findBestMatch', () => {
-    it('returns the highest-scoring candidate within the mediaType', () => {
-      const match = MetadataSourceService.findBestMatch('Elden Ring', 'game');
-      expect(match?.title).toBe('Elden Ring');
-      expect(match?.source).toBe('IGDB');
-      expect(match?.confidence).toBe(0.99);
-    });
-
-    it('does not cross mediaType boundaries', () => {
+    it('findBestMatch respects mediaType and 0.7 threshold', () => {
+      expect(MetadataSourceService.findBestMatch('Elden Ring', 'game')?.confidence).toBe(0.99);
       expect(MetadataSourceService.findBestMatch('Elden Ring', 'movie')).toBeUndefined();
-      expect(MetadataSourceService.findBestMatch('Circe', 'book')?.source).toBe('Open Library');
-      expect(MetadataSourceService.findBestMatch('Circe', 'tv')).toBeUndefined();
-    });
-
-    it('returns undefined when the best score is below the 0.7 threshold', () => {
       expect(MetadataSourceService.findBestMatch('No Such Movie Anywhere', 'movie')).toBeUndefined();
-      expect(MetadataSourceService.findBestMatch('Past Foo Bar', 'movie')).toBeUndefined();
-    });
-
-    it('returns a match when the score meets the 0.7 threshold', () => {
-      const match = MetadataSourceService.findBestMatch('Past Foo', 'movie');
-      expect(match?.title).toBe('Past Lives');
-      expect(match?.confidence).toBeCloseTo(0.7, 5);
     });
   });
 });

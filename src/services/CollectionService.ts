@@ -145,6 +145,18 @@ export const CollectionService = {
     return seed;
   },
 
+  async replaceCollection(state: CollectionState): Promise<CollectionState> {
+    const next: CollectionState = {
+      titles: structuredClone(state.titles),
+      lists: structuredClone(state.lists),
+      shelves: [...state.shelves],
+    };
+    await withDb(async (db) => {
+      await writeFullCollection(db, next);
+    });
+    return next;
+  },
+
   createHolding(input: Omit<Holding, 'id'>): Holding {
     return {
       ...input,

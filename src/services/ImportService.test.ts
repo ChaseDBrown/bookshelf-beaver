@@ -181,4 +181,134 @@ describe('ImportService', () => {
       expect(bcs?.ownedSeasons).toEqual([6]);
     });
   });
+
+  describe('browser Calibre metadata.opf parsing', () => {
+    it('extracts title, creators, publisher, ISBN, and publication year from metadata.opf XML', () => {
+      const xml = `<?xml version="1.0" encoding="utf-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+            <dc:title>Piranesi &amp; Friends</dc:title>
+            <dc:creator opf:role="aut">Susanna Clarke</dc:creator>
+            <dc:publisher>Bloomsbury</dc:publisher>
+            <dc:date>2020-09-15T00:00:00+00:00</dc:date>
+            <dc:identifier opf:scheme="calibre">42</dc:identifier>
+            <dc:identifier opf:scheme="ISBN">9781635575637</dc:identifier>
+          </metadata>
+        </package>`;
+
+      const parsed = ImportService.parseCalibreOpfXml(xml);
+      expect(parsed).toEqual({
+        mediaType: 'book',
+        title: 'Piranesi & Friends',
+        year: 2020,
+        creators: ['Susanna Clarke'],
+        publisher: 'Bloomsbury',
+        isbn: '9781635575637',
+        holdingKind: 'digital',
+        platformOrFormat: 'Calibre EPUB',
+      });
+    });
+
+    it('imports metadata.opf files and skips Calibre 0101-01-01 sentinel dates', async () => {
+      const opf = `<package><metadata>
+        <dc:title>Project Hail Mary</dc:title>
+        <dc:creator>Andy Weir</dc:creator>
+        <dc:date>0101-01-01T00:00:00+00:00</dc:date>
+      </metadata></package>`;
+
+      const files = [
+        new File([opf], 'metadata.opf', { type: 'application/xml' }),
+        new File(['ignore'], 'cover.jpg', { type: 'image/jpeg' }),
+      ];
+
+      const rows = await ImportService.importCalibreFiles(files, SEED_TITLES);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].title).toBe('Project Hail Mary');
+      expect(rows[0].creatorHint).toBe('Andy Weir');
+      expect(rows[0].year).toBeUndefined();
+      expect(rows[0].resolution).toBe('attach_holding');
+    });
+
+    it('throws a clear error when no metadata.opf files are present', async () => {
+      await expect(
+        ImportService.importCalibreFiles([new File(['hi'], 'readme.txt')], []),
+      ).rejects.toThrow(/metadata\.opf/i);
+    });
+  });
+
+  describe('browser MP3 tag-to-Album grouping', () => {
+    it('groups parsed audio tracks into sorted Albums with ordered tracklists and durations', async () => {
+      const files = [
+        new File(['a'], '02-track.mp3', { type: 'audio/mpeg' }),
+        new File(['b'], '01-track.mp3', { type: 'audio/mpeg' }),
+        new File(['c'], '01-other.flac', { type: 'audio/flac' }),
+      ];
+
+      const stubTags = new Map([
+        [
+          '02-track.mp3',
+          {
+            fileName: '02-track.mp3',
+            album: 'In Rainbows',
+            artist: 'Radiohead',
+            title: 'Bodysnatchers',
+            trackNumber: 2,
+            year: 2007,
+            durationSeconds: 242,
+          },
+        ],
+        [
+          '01-track.mp3',
+          {
+            fileName: '01-track.mp3',
+            album: 'In Rainbows',
+            artist: 'Radiohead',
+            title: '15 Step',
+            trackNumber: 1,
+            year: 2007,
+            durationSeconds: 237,
+          },
+        ],
+        [
+          '01-other.flac',
+          {
+            fileName: '01-other.flac',
+            album: 'Discovery',
+            albumArtist: 'Daft Punk',
+            title: 'One More Time',
+            trackNumber: 1,
+            year: 2001,
+            durationSeconds: 320,
+          },
+        ],
+      ]);
+
+      const rows = await ImportService.importMp3Files(
+        files,
+        SEED_TITLES,
+        async (file) => stubTags.get(file.name) ?? null,
+      );
+
+      expect(rows).toHaveLength(2);
+      expect(rows[0].title).toBe('Discovery');
+      expect(rows[0].trackCountHint).toBe(1);
+      expect(rows[0].tracklistHint).toEqual([
+        { trackNumber: 1, title: 'One More Time', duration: '5:20' },
+      ]);
+
+      expect(rows[1].title).toBe('In Rainbows');
+      expect(rows[1].resolution).toBe('attach_holding');
+      expect(rows[1].trackCountHint).toBe(2);
+      expect(rows[1].tracklistHint).toEqual([
+        { trackNumber: 1, title: '15 Step', duration: '3:57' },
+        { trackNumber: 2, title: 'Bodysnatchers', duration: '4:02' },
+      ]);
+    });
+
+    it('throws a clear error when no supported audio files are found', async () => {
+      await expect(
+        ImportService.importMp3Files([new File(['hi'], 'notes.txt')], []),
+      ).rejects.toThrow(/audio files/i);
+    });
+  });
 });
