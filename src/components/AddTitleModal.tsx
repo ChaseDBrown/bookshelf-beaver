@@ -35,7 +35,7 @@ export function AddTitleModal({
   onClose: () => void;
   onCreate: (title: Title, options?: { detailsUnavailable?: boolean }) => void;
 }) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
   const [tab, setTab] = useState<'search' | 'manual'>('search');
   const [mediaType, setMediaType] = useState<MediaType>(defaultMediaType);
 
@@ -219,7 +219,7 @@ export function AddTitleModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-card"
@@ -227,7 +227,6 @@ export function AddTitleModal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <h2 id={titleId} className="modal-title">Add Title</h2>

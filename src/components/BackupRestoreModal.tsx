@@ -22,7 +22,7 @@ type PendingRestore =
   | { source: 'drive'; fileId: string; label: string; preview: BackupPreview };
 
 export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
 
   const [restoring, setRestoring] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-panel"
@@ -75,7 +75,6 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <div>

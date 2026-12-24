@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function StartFreshModal({ onClose, onConfirm, onNotify }: Props) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
   const [downloading, setDownloading] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function StartFreshModal({ onClose, onConfirm, onNotify }: Props) {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-card narrow"
@@ -50,7 +50,6 @@ export function StartFreshModal({ onClose, onConfirm, onNotify }: Props) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="modal-header">
           <div className="modal-title-group">

@@ -59,7 +59,7 @@ export function TitleDetailModal({
   onDelete: (id: string) => void;
   onNotify: (msg: string) => void;
 }) {
-  const { titleId, dialogRef } = useModalDialog(onClose);
+  const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
   const gamePhysicalOptions =
     title.metadata.mediaType === 'game'
       ? getPhysicalGamePlatforms(title.metadata.platforms)
@@ -315,7 +315,7 @@ export function TitleDetailModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
         className="modal-card wide"
@@ -323,7 +323,6 @@ export function TitleDetailModal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
