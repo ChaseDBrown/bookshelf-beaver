@@ -19,6 +19,11 @@ describe('ImportService', () => {
         'mp3_folder',
       ]);
     });
+
+    it('includes digital_source in the Movies & TV CSV sample header hint', () => {
+      const moviesPreset = IMPORT_SOURCE_PRESETS.find((p) => p.kind === 'movies_tv_csv');
+      expect(moviesPreset?.sampleCsvHeader).toContain('digital_source');
+    });
   });
 
   describe('parseCsvText', () => {
@@ -114,6 +119,86 @@ describe('ImportService', () => {
       const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
       expect(rows).toHaveLength(1);
       expect(rows[0].title).toBe('Arrival');
+    });
+
+    it('imports a single digital Holding from source, digital source, digital_source, streaming, or store columns', () => {
+      const headers = ['source', 'digital source', 'digital_source', 'streaming', 'store'];
+
+      for (const header of headers) {
+        const csv = [
+          `title,type,year,${header}`,
+          'Parasite,movie,2019,Vudu',
+        ].join('\n');
+
+        const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+        expect(rows, `header "${header}"`).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          mediaType: 'movie',
+          title: 'Parasite',
+          year: 2019,
+          holdingKind: 'digital',
+          platformOrFormat: 'Vudu',
+        });
+      }
+    });
+
+    it('splits multi-value digital source cells separated by semicolons, slashes, or commas', () => {
+      const csv = [
+        'title,type,digital_source',
+        'Dune,movie,Apple TV; Prime Video',
+        'Arrival,movie,Vudu / Movies Anywhere',
+        'Interstellar,movie,"Apple TV, Google TV"',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows.map((r) => ({ title: r.title, kind: r.holdingKind, platform: r.platformOrFormat }))).toEqual([
+        { title: 'Dune', kind: 'digital', platform: 'Apple TV' },
+        { title: 'Dune', kind: 'digital', platform: 'Prime Video' },
+        { title: 'Arrival', kind: 'digital', platform: 'Vudu' },
+        { title: 'Arrival', kind: 'digital', platform: 'Movies Anywhere' },
+        { title: 'Interstellar', kind: 'digital', platform: 'Apple TV' },
+        { title: 'Interstellar', kind: 'digital', platform: 'Google TV' },
+      ]);
+      // Each split row has a unique id so it can be edited or skipped independently
+      expect(new Set(rows.map((r) => r.id)).size).toBe(6);
+    });
+
+    it('splits rows with both a physical format and digital source(s) into separate draft rows regardless of column order', () => {
+      const csv = [
+        'title,type,store,format,seasons,notes',
+        'Andor,tv,"Apple TV; Disney+",4K Blu-ray,1,Steelbook',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'physical',
+        platformOrFormat: '4K Blu-ray',
+        ownedSeasons: [1],
+        notes: 'Steelbook',
+        resolution: 'create_new',
+      });
+      expect(rows[1]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'digital',
+        platformOrFormat: 'Apple TV',
+        ownedSeasons: [1],
+        notes: 'Steelbook',
+        resolution: 'create_new',
+      });
+      expect(rows[2]).toMatchObject({
+        mediaType: 'tv',
+        title: 'Andor',
+        holdingKind: 'digital',
+        platformOrFormat: 'Disney+',
+        ownedSeasons: [1],
+        notes: 'Steelbook',
+        resolution: 'create_new',
+      });
+      expect(new Set(rows.map((r) => r.id)).size).toBe(3);
     });
 
     it('performs Smart Merge duplicate detection ignoring case and punctuation, scoped by mediaType', () => {
@@ -455,6 +540,38 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], rows);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('needs_review');
+    });
+
+    it('merges multiple create_new draft rows with the same mediaType and normalized title in one batch onto a single Title', () => {
+      const csv = [
+        'title,type,year,format,digital_source',
+        'Solaris,movie,1972,4K Blu-ray,"Apple TV; Vudu"',
+        'solaris!,movie,1972,,Prime Video',
+        'Solaris,tv,2002,DVD,',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
+      expect(rows).toHaveLength(5);
+
+      const result = ImportService.commitImport([], rows);
+      expect(result.created).toBe(2);
+      expect(result.merged).toBe(3);
+      expect(result.skipped).toBe(0);
+      expect(result.titles).toHaveLength(2);
+
+      const movie = result.titles.find((t) => t.mediaType === 'movie')!;
+      expect(movie.title).toBe('Solaris');
+      expect(movie.holdings.map((h) => ({ kind: h.kind, format: h.platformOrFormat }))).toEqual([
+        { kind: 'physical', format: '4K Blu-ray' },
+        { kind: 'digital', format: 'Apple TV' },
+        { kind: 'digital', format: 'Vudu' },
+        { kind: 'digital', format: 'Prime Video' },
+      ]);
+
+      const tvShow = result.titles.find((t) => t.mediaType === 'tv')!;
+      expect(tvShow.title).toBe('Solaris');
+      expect(tvShow.holdings).toHaveLength(1);
+      expect(tvShow.holdings[0].platformOrFormat).toBe('DVD');
     });
   });
 

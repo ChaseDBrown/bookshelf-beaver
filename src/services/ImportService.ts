@@ -63,9 +63,9 @@ export const IMPORT_SOURCE_PRESETS: ImportSourcePreset[] = [
     kind: 'movies_tv_csv',
     label: 'Movies & TV CSV',
     mediaTypeHint: 'Movies & TV Shows',
-    description: 'Drop a CSV with title, type (movie/tv), format, kind, and optional seasons (e.g. "1-3").',
+    description: 'Drop a CSV with title, type (movie/tv), format, kind, digital_source, and optional seasons (e.g. "1-3").',
     acceptsCsv: true,
-    sampleCsvHeader: 'title,type,year,kind,format,seasons,notes',
+    sampleCsvHeader: 'title,type,year,kind,format,digital_source,seasons,notes',
   },
   {
     kind: 'books_csv',
@@ -133,6 +133,14 @@ function parseSeasonsToken(raw: string | undefined): number[] | undefined {
     }
   }
   return set.size > 0 ? Array.from(set).sort((a, b) => a - b) : undefined;
+}
+
+function parseDigitalSources(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(/[;/,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function splitCsvLine(line: string): string[] {
@@ -461,7 +469,13 @@ export const ImportService = {
     const typeIdx = idx(['type', 'media']);
     const yearIdx = idx(['year', 'release']);
     const kindIdx = idx(['kind', 'ownership', 'format_type']);
-    const platformIdx = idx(['platform', 'format', 'console', 'store']);
+    const isMoviesTv = sourceKind === 'movies_tv_csv';
+    const platformIdx = isMoviesTv
+      ? idx(['platform', 'format', 'console'])
+      : idx(['platform', 'format', 'console', 'store']);
+    const digitalSourceIdx = isMoviesTv
+      ? idx(['digital_source', 'digital source', 'source', 'streaming', 'store'])
+      : -1;
     const seasonsIdx = idx(['season']);
     const issuesIdx = idx(['issue']);
     const creatorIdx = idx(['author', 'writer', 'director', 'artist', 'creator']);
@@ -492,8 +506,38 @@ export const ImportService = {
         }
       }
 
+      const rawFormat = (platformIdx >= 0 ? cols[platformIdx] : undefined)?.trim() || '';
+      const digitalSources =
+        digitalSourceIdx >= 0 ? parseDigitalSources(cols[digitalSourceIdx]) : [];
+
+      const parsedIssues =
+        mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
+      const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
+      const sharedFields = {
+        mediaType,
+        title,
+        year: yearVal && Number.isFinite(yearVal) ? yearVal : undefined,
+        notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
+        ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
+        ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
+        creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
+        publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
+      };
+
+      if (isMoviesTv && !rawFormat && digitalSources.length > 0) {
+        for (const source of digitalSources) {
+          rows.push({
+            id: generateId('imp'),
+            ...sharedFields,
+            holdingKind: 'digital',
+            platformOrFormat: source,
+          });
+        }
+        continue;
+      }
+
       const platformOrFormat =
-        (platformIdx >= 0 ? cols[platformIdx] : undefined)?.trim() ||
+        rawFormat ||
         (mediaType === 'game'
           ? 'Nintendo Switch'
           : mediaType === 'book'
@@ -529,22 +573,23 @@ export const ImportService = {
         holdingKind = 'digital';
       }
 
-      const parsedIssues =
-        mediaType === 'comic' && issuesIdx >= 0 ? parseIssueRange(cols[issuesIdx] ?? '') : [];
-      const yearVal = yearIdx >= 0 ? Number(cols[yearIdx]) : undefined;
       rows.push({
         id: generateId('imp'),
-        mediaType,
-        title,
-        year: yearVal && Number.isFinite(yearVal) ? yearVal : undefined,
+        ...sharedFields,
         holdingKind,
         platformOrFormat,
-        notes: notesIdx >= 0 && cols[notesIdx] ? cols[notesIdx] : undefined,
-        ownedSeasons: mediaType === 'tv' && seasonsIdx >= 0 ? parseSeasonsToken(cols[seasonsIdx]) : undefined,
-        ownedIssues: parsedIssues.length > 0 ? parsedIssues : undefined,
-        creatorHint: creatorIdx >= 0 && cols[creatorIdx] ? cols[creatorIdx] : undefined,
-        publisherHint: publisherIdx >= 0 && cols[publisherIdx] ? cols[publisherIdx] : undefined,
       });
+
+      if (isMoviesTv && digitalSources.length > 0) {
+        for (const source of digitalSources) {
+          rows.push({
+            id: generateId('imp'),
+            ...sharedFields,
+            holdingKind: 'digital',
+            platformOrFormat: source,
+          });
+        }
+      }
     }
 
     return attachDuplicateDetection(rows, existingTitles);
@@ -600,6 +645,7 @@ export const ImportService = {
 
   commitImport(existingTitles: Title[], rows: ImportDraftRow[]): ImportCommitResult {
     const nextTitles = [...existingTitles];
+    const createdByKey = new Map<string, string>();
     let created = 0;
     let merged = 0;
     let skipped = 0;
@@ -633,6 +679,21 @@ export const ImportService = {
         }
       }
 
+      const batchKey = `${row.mediaType}::${normalizeTitleKey(row.title)}`;
+      const batchTitleId = createdByKey.get(batchKey);
+      if (batchTitleId) {
+        const idx = nextTitles.findIndex((t) => t.id === batchTitleId);
+        if (idx >= 0) {
+          const existing = nextTitles[idx];
+          nextTitles[idx] = {
+            ...existing,
+            holdings: [...existing.holdings, holding],
+          };
+          merged++;
+          continue;
+        }
+      }
+
       const newTitle = assembleTitle({
         id: generateId('title'),
         mediaType: row.mediaType,
@@ -652,6 +713,7 @@ export const ImportService = {
       });
 
       nextTitles.unshift(newTitle);
+      createdByKey.set(batchKey, newTitle.id);
       created++;
     }
 
