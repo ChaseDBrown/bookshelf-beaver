@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AlertCircle, Plus, Search, Sparkles, X } from 'lucide-react';
 import { assembleTitle } from '../domain/title';
 import {
+  getDigitalGameStorefronts,
+  getPhysicalGamePlatforms,
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
   parseIssueRange,
@@ -11,6 +13,7 @@ import {
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
 import { generateId } from '../services/id';
+import { GamePlatformSelect } from './GamePlatformSelect';
 import { PosterArt } from './MediaHelpers';
 import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
@@ -81,6 +84,33 @@ export function AddTitleModal({
     setDigitalPlatform(PLATFORM_SUGGESTIONS[next].digital[0]);
     setSelectedCandidate(null);
     resetSearch();
+  };
+
+  const selectedGamePlatforms =
+    tab === 'search' &&
+    mediaType === 'game' &&
+    selectedCandidate?.metadata.mediaType === 'game'
+      ? selectedCandidate.metadata.platforms
+      : undefined;
+  const gamePhysicalOptions = selectedGamePlatforms
+    ? getPhysicalGamePlatforms(selectedGamePlatforms)
+    : [];
+  const digitalSuggestions = selectedGamePlatforms
+    ? getDigitalGameStorefronts(selectedGamePlatforms)
+    : PLATFORM_SUGGESTIONS[mediaType].digital;
+
+  const handleSelectCandidate = (cand: MetadataCandidate) => {
+    setSelectedCandidate(cand);
+    if (cand.metadata.mediaType === 'game') {
+      const physicalOpts = getPhysicalGamePlatforms(cand.metadata.platforms);
+      if (physicalOpts.length > 0 && !physicalOpts.includes(physicalFormat)) {
+        setPhysicalFormat(physicalOpts[0]);
+      }
+      const digitalOpts = getDigitalGameStorefronts(cand.metadata.platforms);
+      if (digitalOpts.length > 0 && !digitalOpts.includes(digitalPlatform)) {
+        setDigitalPlatform(digitalOpts[0]);
+      }
+    }
   };
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
@@ -293,7 +323,7 @@ export function AddTitleModal({
                               borderColor: isSelected ? 'var(--accent)' : undefined,
                               background: isSelected ? 'var(--accent-soft)' : undefined,
                             }}
-                            onClick={() => setSelectedCandidate(cand)}
+                            onClick={() => handleSelectCandidate(cand)}
                           >
                             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
                               <PosterArt
@@ -447,20 +477,34 @@ export function AddTitleModal({
               </label>
               <div className="field">
                 <label>Format / Console</label>
-                <input
-                  className="input"
-                  list="add-physical-options"
-                  disabled={!hasPhysical}
-                  value={physicalFormat}
-                  onChange={(e) => setPhysicalFormat(e.target.value)}
-                  placeholder="e.g. 4K Blu-ray, Switch, Hardcover"
-                  style={{ opacity: hasPhysical ? 1 : 0.5 }}
-                />
-                <datalist id="add-physical-options">
-                  {PLATFORM_SUGGESTIONS[mediaType].physical.map((opt) => (
-                    <option key={opt} value={opt} />
-                  ))}
-                </datalist>
+                {gamePhysicalOptions.length > 0 ? (
+                  <GamePlatformSelect
+                    key={selectedCandidate?.externalId ?? 'default'}
+                    options={gamePhysicalOptions}
+                    value={physicalFormat}
+                    onChange={setPhysicalFormat}
+                    disabled={!hasPhysical}
+                    ariaLabel="Format / Console"
+                    placeholder="e.g. Switch, PS5, Custom edition"
+                  />
+                ) : (
+                  <>
+                    <input
+                      className="input"
+                      list="add-physical-options"
+                      disabled={!hasPhysical}
+                      value={physicalFormat}
+                      onChange={(e) => setPhysicalFormat(e.target.value)}
+                      placeholder="e.g. 4K Blu-ray, Switch, Hardcover"
+                      style={{ opacity: hasPhysical ? 1 : 0.5 }}
+                    />
+                    <datalist id="add-physical-options">
+                      {PLATFORM_SUGGESTIONS[mediaType].physical.map((opt) => (
+                        <option key={opt} value={opt} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
               </div>
               <div className="field">
                 <label>Shelf</label>
@@ -539,7 +583,7 @@ export function AddTitleModal({
                   style={{ opacity: hasDigital ? 1 : 0.5 }}
                 />
                 <datalist id="add-digital-options">
-                  {PLATFORM_SUGGESTIONS[mediaType].digital.map((opt) => (
+                  {digitalSuggestions.map((opt) => (
                     <option key={opt} value={opt} />
                   ))}
                 </datalist>

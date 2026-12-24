@@ -260,6 +260,62 @@ export const PLATFORM_SUGGESTIONS: Record<MediaType, { physical: string[]; digit
   },
 };
 
+const DIGITAL_ONLY_GAME_PLATFORM_RE =
+  /^(pc|windows|microsoft windows|mac ?os( x)?|os x|linux|mobile|ios|ipados|android|browser|web|web browser)$/i;
+
+const PC_PLATFORM_RE =
+  /\b(pc|windows|mac ?os|os x|linux|chrome ?os|steam|gog|epic)\b/i;
+const NINTENDO_PLATFORM_RE =
+  /\b(nintendo|switch|3ds|ds|wii|game ?cube|n64|snes|nes|game ?boy|gba|gbc)\b/i;
+const PLAYSTATION_PLATFORM_RE =
+  /\b(playstation|ps[1-5x]|psp|vita)\b/i;
+const XBOX_PLATFORM_RE = /\bxbox\b/i;
+
+/** Returns deduplicated physical console/format options from a game's metadata platforms. */
+export function getPhysicalGamePlatforms(platforms: string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of platforms) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key) || DIGITAL_ONLY_GAME_PLATFORM_RE.test(trimmed)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * Returns digital storefronts from PLATFORM_SUGGESTIONS.game.digital that match
+ * a game's known platforms, falling back to the full list when nothing matches.
+ */
+export function getDigitalGameStorefronts(platforms: string[]): string[] {
+  const matched = new Set<string>();
+  for (const raw of platforms) {
+    const p = raw.trim();
+    if (!p) continue;
+    if (PC_PLATFORM_RE.test(p)) {
+      matched.add('Steam');
+      matched.add('GOG');
+      matched.add('Epic Games');
+    }
+    if (NINTENDO_PLATFORM_RE.test(p)) {
+      matched.add('Nintendo eShop');
+    }
+    if (PLAYSTATION_PLATFORM_RE.test(p)) {
+      matched.add('PlayStation Store');
+    }
+    if (XBOX_PLATFORM_RE.test(p)) {
+      matched.add('Xbox Digital');
+    }
+  }
+  if (matched.size === 0) {
+    return [...PLATFORM_SUGGESTIONS.game.digital];
+  }
+  return PLATFORM_SUGGESTIONS.game.digital.filter((storefront) => matched.has(storefront));
+}
+
 export function getOwnershipSummary(title: Title): 'physical' | 'digital' | 'both' | 'none' {
   const hasPhysical = title.holdings.some((h) => h.kind === 'physical');
   const hasDigital = title.holdings.some((h) => h.kind === 'digital');

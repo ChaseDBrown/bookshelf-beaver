@@ -8,3 +8,4 @@ blob-report
 /data/
 gdrive-credentials.json
 .vite
+.worktrees/

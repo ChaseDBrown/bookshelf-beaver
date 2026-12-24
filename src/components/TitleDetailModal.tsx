@@ -15,6 +15,8 @@ import {
   formatSeasonRanges,
   getCombinedOwnedIssues,
   getCombinedOwnedSeasons,
+  getDigitalGameStorefronts,
+  getPhysicalGamePlatforms,
   getRunCoverage,
   parseIssueRange,
   type ComicRun,
@@ -26,6 +28,7 @@ import {
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
 import { getTitlePrimaryCreator } from '../domain/collectionQueries';
+import { GamePlatformSelect } from './GamePlatformSelect';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
 import { MetadataSourceBadge } from './MetadataSourceBadge';
 import { ShelfSelect } from './ShelfSelect';
@@ -57,11 +60,18 @@ export function TitleDetailModal({
   onNotify: (msg: string) => void;
 }) {
   const { titleId, dialogRef, backdropProps } = useModalDialog(onClose);
+  const gamePhysicalOptions =
+    title.metadata.mediaType === 'game'
+      ? getPhysicalGamePlatforms(title.metadata.platforms)
+      : [];
+  const holdingDigitalSuggestions =
+    title.metadata.mediaType === 'game' && title.metadata.platforms.length > 0
+      ? getDigitalGameStorefronts(title.metadata.platforms)
+      : PLATFORM_SUGGESTIONS[title.mediaType].digital;
+
   const [showAddHolding, setShowAddHolding] = useState(false);
   const [newKind, setNewKind] = useState<HoldingKind>('digital');
-  const [newPlatform, setNewPlatform] = useState(
-    PLATFORM_SUGGESTIONS[title.mediaType].digital[0],
-  );
+  const [newPlatform, setNewPlatform] = useState(holdingDigitalSuggestions[0]);
   const [newShelf, setNewShelf] = useState('');
   const [newNotes, setNewNotes] = useState('');
   const [newSeasons, setNewSeasons] = useState<number[]>(
@@ -698,7 +708,13 @@ export function TitleDetailModal({
                         className={newKind === 'physical' ? 'active' : ''}
                         onClick={() => {
                           setNewKind('physical');
-                          setNewPlatform(PLATFORM_SUGGESTIONS[title.mediaType].physical[0]);
+                          const nextOpts =
+                            gamePhysicalOptions.length > 0
+                              ? gamePhysicalOptions
+                              : PLATFORM_SUGGESTIONS[title.mediaType].physical;
+                          if (!nextOpts.includes(newPlatform)) {
+                            setNewPlatform(nextOpts[0]);
+                          }
                         }}
                       >
                         Physical
@@ -708,7 +724,9 @@ export function TitleDetailModal({
                         className={newKind === 'digital' ? 'active' : ''}
                         onClick={() => {
                           setNewKind('digital');
-                          setNewPlatform(PLATFORM_SUGGESTIONS[title.mediaType].digital[0]);
+                          if (!holdingDigitalSuggestions.includes(newPlatform)) {
+                            setNewPlatform(holdingDigitalSuggestions[0]);
+                          }
                         }}
                       >
                         Digital
@@ -716,19 +734,36 @@ export function TitleDetailModal({
                     </div>
                   </div>
                   <div className="field">
-                    <label>Format / Platform</label>
-                    <input
-                      className="input"
-                      list="holding-platform-options"
-                      value={newPlatform}
-                      onChange={(e) => setNewPlatform(e.target.value)}
-                      placeholder="e.g. Steam, 4K Blu-ray, Kindle"
-                    />
-                    <datalist id="holding-platform-options">
-                      {PLATFORM_SUGGESTIONS[title.mediaType][newKind].map((opt) => (
-                        <option key={opt} value={opt} />
-                      ))}
-                    </datalist>
+                    <label>
+                      {newKind === 'physical' ? 'Format / Console' : 'Storefront / Library'}
+                    </label>
+                    {newKind === 'physical' && gamePhysicalOptions.length > 0 ? (
+                      <GamePlatformSelect
+                        options={gamePhysicalOptions}
+                        value={newPlatform}
+                        onChange={setNewPlatform}
+                        ariaLabel="Format / Console"
+                        placeholder="e.g. Switch, PS5, Custom edition"
+                      />
+                    ) : (
+                      <>
+                        <input
+                          className="input"
+                          list="holding-platform-options"
+                          value={newPlatform}
+                          onChange={(e) => setNewPlatform(e.target.value)}
+                          placeholder="e.g. Steam, 4K Blu-ray, Kindle"
+                        />
+                        <datalist id="holding-platform-options">
+                          {(newKind === 'digital'
+                            ? holdingDigitalSuggestions
+                            : PLATFORM_SUGGESTIONS[title.mediaType].physical
+                          ).map((opt) => (
+                            <option key={opt} value={opt} />
+                          ))}
+                        </datalist>
+                      </>
+                    )}
                   </div>
                   {newKind === 'physical' && (
                     <div className="field full">

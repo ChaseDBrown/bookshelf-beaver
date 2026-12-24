@@ -4,9 +4,12 @@ import {
   formatSeasonRanges,
   getCombinedOwnedIssues,
   getCombinedOwnedSeasons,
+  getDigitalGameStorefronts,
   getOwnershipSummary,
+  getPhysicalGamePlatforms,
   getRunCoverage,
   parseIssueRange,
+  PLATFORM_SUGGESTIONS,
   type Holding,
   type Title,
 } from './types';
@@ -201,5 +204,53 @@ describe('getRunCoverage', () => {
         startIssue: 1,
       }),
     ).toEqual({ owned: 4, total: undefined });
+  });
+});
+
+describe('getPhysicalGamePlatforms', () => {
+  it('filters out digital-only platforms and deduplicates case-insensitively', () => {
+    expect(
+      getPhysicalGamePlatforms([
+        'PC',
+        'Nintendo Switch',
+        'PS5',
+        'Microsoft Windows',
+        'macOS',
+        'Linux',
+        'iOS',
+        'Android',
+        'Mobile',
+        'web browser',
+        'nintendo switch',
+        'Xbox Series X',
+        '  ',
+      ]),
+    ).toEqual(['Nintendo Switch', 'PS5', 'Xbox Series X']);
+  });
+
+  it('returns an empty array when all platforms are digital-only', () => {
+    expect(getPhysicalGamePlatforms(['PC', 'iOS', 'Android'])).toEqual([]);
+  });
+});
+
+describe('getDigitalGameStorefronts', () => {
+  it('maps platforms to matching digital storefronts in canonical order', () => {
+    expect(getDigitalGameStorefronts(['Nintendo Switch', 'PS5'])).toEqual([
+      'Nintendo eShop',
+      'PlayStation Store',
+    ]);
+    expect(getDigitalGameStorefronts(['Microsoft Windows', 'Xbox Series X'])).toEqual([
+      'Steam',
+      'GOG',
+      'Epic Games',
+      'Xbox Digital',
+    ]);
+  });
+
+  it('falls back to the full digital storefront list when nothing matches', () => {
+    expect(getDigitalGameStorefronts([])).toEqual(PLATFORM_SUGGESTIONS.game.digital);
+    expect(getDigitalGameStorefronts(['iOS', 'Android'])).toEqual(
+      PLATFORM_SUGGESTIONS.game.digital,
+    );
   });
 });
