@@ -215,3 +215,19 @@ test('Add Title and Import Media dialogs can be dismissed with Escape', async ({
   await page.keyboard.press('Escape');
   await expect(importDialog).toHaveCount(0);
 });
+
+test('Backup & Restore modal opens from sidebar footer and shows local controls and Drive setup hint', async ({
+  page,
+}) => {
+  await page.getByRole('complementary').getByRole('button', { name: 'Backup & Restore' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Backup & Restore' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Download Backup (.sqlite)' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Restore from Local File' })).toBeVisible();
+  await expect(dialog).toContainText('GOOGLE_CLIENT_ID');
+  await expect(dialog).toContainText('GOOGLE_CLIENT_SECRET');
+  await expect(dialog).toContainText('GOOGLE_REDIRECT_URI');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

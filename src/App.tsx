@@ -5,6 +5,7 @@ import {
   Disc3,
   Film,
   Gamepad2,
+  HardDrive,
   Home,
   Layers,
   Plus,
@@ -31,6 +32,7 @@ import {
   type ViewMode,
 } from './components/CollectionView';
 import { DashboardView } from './components/DashboardView';
+import { BackupRestoreModal } from './components/BackupRestoreModal';
 import { ImportWizardModal } from './components/ImportWizardModal';
 import { TitleDetailModal } from './components/TitleDetailModal';
 import { getTitlePrimaryCreator } from './components/MediaHelpers';
@@ -79,6 +81,7 @@ export function App() {
   const [selectedTitleId, setSelectedTitleId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
   const [addingList, setAddingList] = useState(false);
   const [newListName, setNewListName] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
@@ -451,6 +454,12 @@ export function App() {
               <span className="nav-item-label">Import Wizard</span>
             </span>
           </button>
+          <button className="nav-item" onClick={() => setShowBackupModal(true)}>
+            <span className="nav-item-left">
+              <HardDrive size={15} />
+              <span className="nav-item-label">Backup &amp; Restore</span>
+            </span>
+          </button>
           <button className="nav-item" onClick={handleResetDemo}>
             <span className="nav-item-left">
               <RefreshCw size={15} />
@@ -590,6 +599,23 @@ export function App() {
             persistTitles(nextTitles);
             notify(summary);
           }}
+        />
+      )}
+
+      {showBackupModal && (
+        <BackupRestoreModal
+          onClose={() => setShowBackupModal(false)}
+          onRestored={(result) => {
+            setTitles(result.collection.titles);
+            setLists(result.collection.lists);
+            setShelves(result.collection.shelves);
+            setSelectedTitleId(null);
+            const safetyNote = result.safetySnapshot
+              ? ` (Safety Snapshot: ${result.safetySnapshot})`
+              : '';
+            notify(`Restored ${result.counts.titles} Titles${safetyNote}`);
+          }}
+          onNotify={notify}
         />
       )}
 

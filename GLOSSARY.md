@@ -31,3 +31,15 @@ _Avoid_: Folder, playlist, category, shelf
 **Shelf**:
 A physical storage location (such as "Living Room Bookcase" or "Media Console") where one or more physical Holdings are kept.
 _Avoid_: Shelf location, bin, rack, list
+
+**Backup**:
+A complete, self-contained snapshot of the user's collection (all Titles, Holdings, Lists, and Shelves) saved locally or to Google Drive so it can be recovered later.
+_Avoid_: Export, dump, copy, archive
+
+**Restore**:
+Replacing the entire active collection with the contents of a previously saved Backup after validating it and previewing what will change.
+_Avoid_: Import, merge, sync, rollback
+
+**Safety Snapshot**:
+An automatic local Backup captured immediately before a Restore replaces the active collection, allowing recovery if the wrong Backup was chosen.
+_Avoid_: Temp backup, undo file, staging copy

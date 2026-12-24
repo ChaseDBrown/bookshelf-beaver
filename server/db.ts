@@ -1,4 +1,5 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_SHELVES, SEED_LISTS, SEED_TITLES } from '../src/data/seed';
@@ -171,6 +172,46 @@ function rowToList(row: ListRow): List {
   };
   if (row.description !== null) list.description = row.description;
   return list;
+}
+
+export function readCollectionFromDatabase(db: DatabaseSync): CollectionState {
+  const titleRows = db
+    .prepare('SELECT * FROM titles ORDER BY sort_order ASC, rowid ASC')
+    .all() as unknown as TitleRow[];
+  const holdingRows = db
+    .prepare('SELECT * FROM holdings ORDER BY sort_order ASC, rowid ASC')
+    .all() as unknown as HoldingRow[];
+  const titleListRows = db
+    .prepare('SELECT title_id, list_id FROM title_lists ORDER BY rowid ASC')
+    .all() as unknown as TitleListRow[];
+  const listRows = db
+    .prepare('SELECT * FROM lists ORDER BY sort_order ASC, rowid ASC')
+    .all() as unknown as ListRow[];
+  const shelfRows = db
+    .prepare('SELECT name, sort_order FROM shelves ORDER BY sort_order ASC, rowid ASC')
+    .all() as unknown as ShelfRow[];
+
+  const holdingsByTitle = new Map<string, Holding[]>();
+  for (const row of holdingRows) {
+    const arr = holdingsByTitle.get(row.title_id) ?? [];
+    arr.push(rowToHolding(row));
+    holdingsByTitle.set(row.title_id, arr);
+  }
+
+  const listsByTitle = new Map<string, string[]>();
+  for (const row of titleListRows) {
+    const arr = listsByTitle.get(row.title_id) ?? [];
+    arr.push(row.list_id);
+    listsByTitle.set(row.title_id, arr);
+  }
+
+  return {
+    titles: titleRows.map((row) =>
+      rowToTitle(row, holdingsByTitle.get(row.id) ?? [], listsByTitle.get(row.id) ?? []),
+    ),
+    lists: listRows.map(rowToList),
+    shelves: shelfRows.map((r) => r.name),
+  };
 }
 
 export function createDatabase(databasePath: string = DEFAULT_DATABASE_PATH) {
@@ -374,7 +415,23 @@ export function createDatabase(databasePath: string = DEFAULT_DATABASE_PATH) {
   }
 
   return {
+    databasePath,
     close: () => db.close(),
+    exportSnapshotToFile: (targetPath: string) => {
+      const escaped = targetPath.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escaped}';`);
+    },
+    exportSnapshotBuffer: (): Buffer => {
+      const tempDir = mkdtempSync(path.join(tmpdir(), 'bb-snapshot-'));
+      const tempFile = path.join(tempDir, 'snapshot.sqlite');
+      try {
+        const escaped = tempFile.replace(/'/g, "''");
+        db.exec(`VACUUM INTO '${escaped}';`);
+        return readFileSync(tempFile);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
     getCollection,
     listTitles,
     getTitle,
@@ -517,6 +574,14 @@ export function createDatabase(databasePath: string = DEFAULT_DATABASE_PATH) {
     deleteShelf: (name: string): boolean => {
       const result = db.prepare('DELETE FROM shelves WHERE name = ?').run(name);
       return Number(result.changes) > 0;
+    },
+    replaceCollection: (state: CollectionState): CollectionState => {
+      return runInTransaction(() => {
+        replaceListsInternal(state.lists);
+        replaceShelvesInternal(state.shelves);
+        replaceTitlesInternal(state.titles);
+        return getCollection();
+      });
     },
     resetToSeed,
   };
