@@ -15,40 +15,42 @@ import {
   getCombinedOwnedSeasons,
   type Holding,
   type HoldingKind,
+  type List,
   type MetadataCandidate,
-  type Shelf,
   type Title,
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { MediaTypeIcon, PosterArt, getTitlePrimaryCreator } from './MediaHelpers';
 import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 export function TitleDetailModal({
   title,
+  lists,
   shelves,
-  shelfLocations,
-  onUpdateShelfLocations,
+  onUpdateShelves,
   onClose,
   onUpdate,
   onDelete,
   onNotify,
 }: {
   title: Title;
-  shelves: Shelf[];
-  shelfLocations: string[];
-  onUpdateShelfLocations: (next: string[]) => void;
+  lists: List[];
+  shelves: string[];
+  onUpdateShelves: (next: string[]) => void;
   onClose: () => void;
   onUpdate: (updated: Title) => void;
   onDelete: (id: string) => void;
   onNotify: (msg: string) => void;
 }) {
+  const { titleId, dialogRef } = useModalDialog(onClose);
   const [showAddHolding, setShowAddHolding] = useState(false);
   const [newKind, setNewKind] = useState<HoldingKind>('digital');
   const [newPlatform, setNewPlatform] = useState(
     PLATFORM_SUGGESTIONS[title.mediaType].digital[0],
   );
-  const [newShelfLocation, setNewShelfLocation] = useState('');
+  const [newShelf, setNewShelf] = useState('');
   const [newNotes, setNewNotes] = useState('');
   const [newSeasons, setNewSeasons] = useState<number[]>(
     title.metadata.mediaType === 'tv' ? [1] : [],
@@ -57,17 +59,18 @@ export function TitleDetailModal({
   const [showMatchDrawer, setShowMatchDrawer] = useState(false);
   const [matchQuery, setMatchQuery] = useState(title.title);
   const [candidates, setCandidates] = useState<MetadataCandidate[]>([]);
+  const [matchNotice, setMatchNotice] = useState<string | undefined>();
   const [searching, setSearching] = useState(false);
 
   const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
   const combinedSeasons = getCombinedOwnedSeasons(title);
 
-  const handleToggleShelf = (shelfId: string) => {
-    const exists = title.shelfIds.includes(shelfId);
-    const nextShelfIds = exists
-      ? title.shelfIds.filter((id) => id !== shelfId)
-      : [...title.shelfIds, shelfId];
-    onUpdate({ ...title, shelfIds: nextShelfIds });
+  const handleToggleList = (listId: string) => {
+    const exists = title.listIds.includes(listId);
+    const nextListIds = exists
+      ? title.listIds.filter((id) => id !== listId)
+      : [...title.listIds, listId];
+    onUpdate({ ...title, listIds: nextListIds });
   };
 
   const handleAddHolding = () => {
@@ -75,22 +78,22 @@ export function TitleDetailModal({
     const holding: Holding = CollectionService.createHolding({
       kind: newKind,
       platformOrFormat: newPlatform.trim(),
-      shelfLocation: newKind === 'physical' && newShelfLocation.trim() ? newShelfLocation.trim() : undefined,
+      shelf: newKind === 'physical' && newShelf.trim() ? newShelf.trim() : undefined,
       notes: newNotes.trim() || undefined,
       ownedSeasons: tvMeta ? [...newSeasons].sort((a, b) => a - b) : undefined,
     });
     onUpdate({ ...title, holdings: [...title.holdings, holding] });
     setShowAddHolding(false);
     setNewNotes('');
-    setNewShelfLocation('');
+    setNewShelf('');
     onNotify(`Added ${holding.kind} Holding: ${holding.platformOrFormat}`);
   };
 
-  const handleUpdateHoldingShelfLocation = (holdingId: string, shelfLocation: string) => {
+  const handleUpdateHoldingShelf = (holdingId: string, shelf: string) => {
     onUpdate({
       ...title,
       holdings: title.holdings.map((h) =>
-        h.id === holdingId ? { ...h, shelfLocation: shelfLocation || undefined } : h,
+        h.id === holdingId ? { ...h, shelf: shelf || undefined } : h,
       ),
     });
   };
@@ -119,15 +122,19 @@ export function TitleDetailModal({
   const handleOpenMatch = async () => {
     setShowMatchDrawer(true);
     setSearching(true);
-    const results = await MetadataSourceService.search(title.title, title.mediaType);
-    setCandidates(results);
+    setMatchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(title.title, title.mediaType);
+    setCandidates(response.candidates);
+    setMatchNotice(response.notice);
     setSearching(false);
   };
 
   const handleRunMatchSearch = async () => {
     setSearching(true);
-    const results = await MetadataSourceService.search(matchQuery, title.mediaType);
-    setCandidates(results);
+    setMatchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(matchQuery, title.mediaType);
+    setCandidates(response.candidates);
+    setMatchNotice(response.notice);
     setSearching(false);
   };
 
@@ -168,7 +175,15 @@ export function TitleDetailModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-card wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="badge badge-neutral">
@@ -247,40 +262,61 @@ export function TitleDetailModal({
                   Searching {MEDIA_TYPE_META[title.mediaType].source}...
                 </div>
               ) : (
-                <div className="candidate-list">
-                  {candidates.map((cand) => (
-                    <div key={cand.externalId} className="candidate-card">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                        <PosterArt
-                          gradient={cand.coverGradient}
-                          accent={cand.coverAccent}
-                          monogram={cand.coverMonogram}
-                          mediaType={cand.mediaType}
-                          size="mini"
-                        />
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-                            {cand.title} {cand.year ? `(${cand.year})` : ''}
-                          </div>
-                          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                            {cand.subtitle}
+                <>
+                  {matchNotice && (
+                    <div
+                      role="note"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                      <span>{matchNotice}</span>
+                    </div>
+                  )}
+                  <div className="candidate-list">
+                    {candidates.map((cand) => (
+                      <div key={cand.externalId} className="candidate-card">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                          <PosterArt
+                            gradient={cand.coverGradient}
+                            accent={cand.coverAccent}
+                            monogram={cand.coverMonogram}
+                            mediaType={cand.mediaType}
+                            size="mini"
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                              {cand.title} {cand.year ? `(${cand.year})` : ''}
+                            </div>
+                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                              {cand.subtitle}
+                            </div>
                           </div>
                         </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                          <span className="badge badge-accent">
+                            {Math.round(cand.confidence * 100)}% match
+                          </span>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleApplyCandidate(cand)}
+                          >
+                            Apply
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                        <span className="badge badge-accent">
-                          {Math.round(cand.confidence * 100)}% match
-                        </span>
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => handleApplyCandidate(cand)}
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -297,7 +333,7 @@ export function TitleDetailModal({
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
               <div>
-                <h2 className="detail-heading">{title.title}</h2>
+                <h2 id={titleId} className="detail-heading">{title.title}</h2>
                 <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
                   {title.year ?? 'Year unknown'} · {getTitlePrimaryCreator(title)}
                   {title.metadata.rating ? ` · ★ ${title.metadata.rating.toFixed(1)}` : ''}
@@ -515,10 +551,10 @@ export function TitleDetailModal({
                     <div className="field full">
                       <label>Shelf</label>
                       <ShelfLocationSelect
-                        value={newShelfLocation}
-                        onChange={setNewShelfLocation}
-                        options={shelfLocations}
-                        onUpdateOptions={onUpdateShelfLocations}
+                        value={newShelf}
+                        onChange={setNewShelf}
+                        options={shelves}
+                        onUpdateOptions={onUpdateShelves}
                       />
                     </div>
                   )}
@@ -608,10 +644,10 @@ export function TitleDetailModal({
                         Shelf
                       </div>
                       <ShelfLocationSelect
-                        value={holding.shelfLocation ?? ''}
-                        onChange={(loc) => handleUpdateHoldingShelfLocation(holding.id, loc)}
-                        options={shelfLocations}
-                        onUpdateOptions={onUpdateShelfLocations}
+                        value={holding.shelf ?? ''}
+                        onChange={(loc) => handleUpdateHoldingShelf(holding.id, loc)}
+                        options={shelves}
+                        onUpdateOptions={onUpdateShelves}
                         compact
                       />
                     </div>
@@ -666,19 +702,19 @@ export function TitleDetailModal({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <h3 className="panel-title">Lists</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {shelves.map((shelf) => {
-                const active = title.shelfIds.includes(shelf.id);
+              {lists.map((list) => {
+                const active = title.listIds.includes(list.id);
                 return (
                   <button
-                    key={shelf.id}
+                    key={list.id}
                     className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
-                    onClick={() => handleToggleShelf(shelf.id)}
+                    onClick={() => handleToggleList(list.id)}
                   >
                     <span
                       className="shelf-dot"
-                      style={{ background: active ? 'currentColor' : shelf.color }}
+                      style={{ background: active ? 'currentColor' : list.color }}
                     />
-                    {shelf.name}
+                    {list.name}
                   </button>
                 );
               })}

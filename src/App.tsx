@@ -17,8 +17,8 @@ import {
 import {
   MEDIA_TYPE_META,
   getOwnershipSummary,
+  type List,
   type MediaType,
-  type Shelf,
   type ThemeId,
   type Title,
 } from './domain/types';
@@ -39,7 +39,7 @@ type ActiveNav =
   | { kind: 'home' }
   | { kind: 'all' }
   | { kind: 'media'; mediaType: MediaType }
-  | { kind: 'list'; shelfId: string }
+  | { kind: 'list'; listId: string }
   | { kind: 'shelf'; shelfName: string };
 
 const THEMES: { id: ThemeId; label: string; swatch: string }[] = [
@@ -56,12 +56,12 @@ const MEDIA_NAV: { type: MediaType; icon: typeof Film }[] = [
   { type: 'music', icon: Disc3 },
 ];
 
-const SHELF_COLORS = ['#e59a38', '#4ea88a', '#6b9be8', '#c97b84', '#9c7fe0', '#d9724e'];
+const LIST_COLORS = ['#e59a38', '#4ea88a', '#6b9be8', '#c97b84', '#9c7fe0', '#d9724e'];
 
 export function App() {
   const [titles, setTitles] = useState<Title[]>([]);
-  const [shelves, setShelves] = useState<Shelf[]>([]);
-  const [shelfLocations, setShelfLocations] = useState<string[]>([]);
+  const [lists, setLists] = useState<List[]>([]);
+  const [shelves, setShelves] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
 
   const [theme, setTheme] = useState<ThemeId>(() => {
@@ -79,17 +79,17 @@ export function App() {
   const [selectedTitleId, setSelectedTitleId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [addingList, setAddingList] = useState(false);
+  const [newListName, setNewListName] = useState('');
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
-  const [addingPhysicalShelf, setAddingPhysicalShelf] = useState(false);
-  const [newPhysicalShelfName, setNewPhysicalShelfName] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     CollectionService.loadAll().then((state) => {
       setTitles(state.titles);
+      setLists(state.lists);
       setShelves(state.shelves);
-      setShelfLocations(state.shelfLocations);
       setLoaded(true);
     });
   }, []);
@@ -111,14 +111,14 @@ export function App() {
     void CollectionService.saveTitles(next);
   };
 
-  const persistShelves = (next: Shelf[]) => {
-    setShelves(next);
-    void CollectionService.saveShelves(next);
+  const persistLists = (next: List[]) => {
+    setLists(next);
+    void CollectionService.saveLists(next);
   };
 
-  const persistShelfLocations = (next: string[]) => {
-    setShelfLocations(next);
-    void CollectionService.saveShelfLocations(next);
+  const persistShelves = (next: string[]) => {
+    setShelves(next);
+    void CollectionService.saveShelves(next);
   };
 
   const handleUpdateTitle = (updated: Title) => {
@@ -136,25 +136,25 @@ export function App() {
     notify(`Added "${newTitle.title}"`);
   };
 
-  const handleCreateShelf = () => {
-    if (!newShelfName.trim()) return;
-    const color = SHELF_COLORS[shelves.length % SHELF_COLORS.length];
-    const shelf = CollectionService.createShelf(newShelfName, color);
-    persistShelves([...shelves, shelf]);
-    setNewShelfName('');
-    setAddingShelf(false);
-    setNav({ kind: 'list', shelfId: shelf.id });
-    notify(`Created List "${shelf.name}"`);
+  const handleCreateList = () => {
+    if (!newListName.trim()) return;
+    const color = LIST_COLORS[lists.length % LIST_COLORS.length];
+    const list = CollectionService.createList(newListName, color);
+    persistLists([...lists, list]);
+    setNewListName('');
+    setAddingList(false);
+    setNav({ kind: 'list', listId: list.id });
+    notify(`Created List "${list.name}"`);
   };
 
-  const handleCreatePhysicalShelf = () => {
-    const trimmed = newPhysicalShelfName.trim();
+  const handleCreateShelf = () => {
+    const trimmed = newShelfName.trim();
     if (!trimmed) return;
-    if (!shelfLocations.includes(trimmed)) {
-      persistShelfLocations([...shelfLocations, trimmed]);
+    if (!shelves.includes(trimmed)) {
+      persistShelves([...shelves, trimmed]);
     }
-    setNewPhysicalShelfName('');
-    setAddingPhysicalShelf(false);
+    setNewShelfName('');
+    setAddingShelf(false);
     setNav({ kind: 'shelf', shelfName: trimmed });
     notify(`Created Shelf "${trimmed}"`);
   };
@@ -162,8 +162,8 @@ export function App() {
   const handleResetDemo = async () => {
     const state = await CollectionService.resetToSeed();
     setTitles(state.titles);
+    setLists(state.lists);
     setShelves(state.shelves);
-    setShelfLocations(state.shelfLocations);
     notify('Reset sample collection');
   };
 
@@ -172,11 +172,11 @@ export function App() {
       return titles.filter((t) => t.mediaType === nav.mediaType);
     }
     if (nav.kind === 'list') {
-      return titles.filter((t) => t.shelfIds.includes(nav.shelfId));
+      return titles.filter((t) => t.listIds.includes(nav.listId));
     }
     if (nav.kind === 'shelf') {
       return titles.filter((t) =>
-        t.holdings.some((h) => h.kind === 'physical' && h.shelfLocation === nav.shelfName),
+        t.holdings.some((h) => h.kind === 'physical' && h.shelf === nav.shelfName),
       );
     }
     return titles;
@@ -254,7 +254,7 @@ export function App() {
     nav.kind === 'media'
       ? MEDIA_TYPE_META[nav.mediaType].label
       : nav.kind === 'list'
-        ? shelves.find((s) => s.id === nav.shelfId)?.name ?? 'List'
+        ? lists.find((l) => l.id === nav.listId)?.name ?? 'List'
         : nav.kind === 'shelf'
           ? nav.shelfName
           : 'All Media';
@@ -263,7 +263,7 @@ export function App() {
     nav.kind === 'media'
       ? `Matched via ${MEDIA_TYPE_META[nav.mediaType].source}. Track physical copies and digital platforms side by side.`
       : nav.kind === 'list'
-        ? shelves.find((s) => s.id === nav.shelfId)?.description ??
+        ? lists.find((l) => l.id === nav.listId)?.description ??
           'Custom cross-media List.'
         : nav.kind === 'shelf'
           ? `Physical Holdings located on "${nav.shelfName}".`
@@ -344,62 +344,8 @@ export function App() {
             <button
               className="icon-btn"
               style={{ width: 22, height: 22 }}
-              onClick={() => setAddingPhysicalShelf((v) => !v)}
-              title="New Shelf"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-
-          {addingPhysicalShelf && (
-            <div style={{ display: 'flex', gap: 4, padding: '0 4px 6px' }}>
-              <input
-                className="input"
-                style={{ padding: '5px 8px', fontSize: 12.5 }}
-                value={newPhysicalShelfName}
-                onChange={(e) => setNewPhysicalShelfName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleCreatePhysicalShelf()}
-                placeholder="Shelf name..."
-                autoFocus
-              />
-              <button className="btn btn-primary btn-sm" onClick={handleCreatePhysicalShelf}>
-                Add
-              </button>
-            </div>
-          )}
-
-          {shelfLocations.map((location) => {
-            const count = titles.filter((t) =>
-              t.holdings.some((h) => h.kind === 'physical' && h.shelfLocation === location),
-            ).length;
-            const active = nav.kind === 'shelf' && nav.shelfName === location;
-            return (
-              <button
-                key={location}
-                className={`nav-item ${active ? 'active' : ''}`}
-                onClick={() => {
-                  setNav({ kind: 'shelf', shelfName: location });
-                  setPlatformFilter('all');
-                }}
-              >
-                <span className="nav-item-left">
-                  <BookOpen size={14} style={{ opacity: 0.7 }} />
-                  <span className="nav-item-label">{location}</span>
-                </span>
-                <span className="nav-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="nav-section">
-          <div className="nav-section-header">
-            <span>Lists</span>
-            <button
-              className="icon-btn"
-              style={{ width: 22, height: 22 }}
               onClick={() => setAddingShelf((v) => !v)}
-              title="New List"
+              title="New Shelf"
             >
               <Plus size={14} />
             </button>
@@ -413,7 +359,7 @@ export function App() {
                 value={newShelfName}
                 onChange={(e) => setNewShelfName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateShelf()}
-                placeholder="List name..."
+                placeholder="Shelf name..."
                 autoFocus
               />
               <button className="btn btn-primary btn-sm" onClick={handleCreateShelf}>
@@ -423,20 +369,74 @@ export function App() {
           )}
 
           {shelves.map((shelf) => {
-            const count = titles.filter((t) => t.shelfIds.includes(shelf.id)).length;
-            const active = nav.kind === 'list' && nav.shelfId === shelf.id;
+            const count = titles.filter((t) =>
+              t.holdings.some((h) => h.kind === 'physical' && h.shelf === shelf),
+            ).length;
+            const active = nav.kind === 'shelf' && nav.shelfName === shelf;
             return (
               <button
-                key={shelf.id}
+                key={shelf}
                 className={`nav-item ${active ? 'active' : ''}`}
                 onClick={() => {
-                  setNav({ kind: 'list', shelfId: shelf.id });
+                  setNav({ kind: 'shelf', shelfName: shelf });
                   setPlatformFilter('all');
                 }}
               >
                 <span className="nav-item-left">
-                  <span className="shelf-dot" style={{ background: shelf.color }} />
-                  <span className="nav-item-label">{shelf.name}</span>
+                  <BookOpen size={14} style={{ opacity: 0.7 }} />
+                  <span className="nav-item-label">{shelf}</span>
+                </span>
+                <span className="nav-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="nav-section">
+          <div className="nav-section-header">
+            <span>Lists</span>
+            <button
+              className="icon-btn"
+              style={{ width: 22, height: 22 }}
+              onClick={() => setAddingList((v) => !v)}
+              title="New List"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {addingList && (
+            <div style={{ display: 'flex', gap: 4, padding: '0 4px 6px' }}>
+              <input
+                className="input"
+                style={{ padding: '5px 8px', fontSize: 12.5 }}
+                value={newListName}
+                onChange={(e) => setNewListName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleCreateList()}
+                placeholder="List name..."
+                autoFocus
+              />
+              <button className="btn btn-primary btn-sm" onClick={handleCreateList}>
+                Add
+              </button>
+            </div>
+          )}
+
+          {lists.map((list) => {
+            const count = titles.filter((t) => t.listIds.includes(list.id)).length;
+            const active = nav.kind === 'list' && nav.listId === list.id;
+            return (
+              <button
+                key={list.id}
+                className={`nav-item ${active ? 'active' : ''}`}
+                onClick={() => {
+                  setNav({ kind: 'list', listId: list.id });
+                  setPlatformFilter('all');
+                }}
+              >
+                <span className="nav-item-left">
+                  <span className="shelf-dot" style={{ background: list.color }} />
+                  <span className="nav-item-label">{list.name}</span>
                 </span>
                 <span className="nav-count">{count}</span>
               </button>
@@ -538,7 +538,7 @@ export function App() {
               subtitle={collectionSubtitle}
               titles={filteredTitles}
               allPlatforms={allPlatforms}
-              shelves={shelves}
+              lists={lists}
               ownershipFilter={ownershipFilter}
               onOwnershipFilterChange={setOwnershipFilter}
               platformFilter={platformFilter}
@@ -562,9 +562,9 @@ export function App() {
       {selectedTitle && (
         <TitleDetailModal
           title={selectedTitle}
+          lists={lists}
           shelves={shelves}
-          shelfLocations={shelfLocations}
-          onUpdateShelfLocations={persistShelfLocations}
+          onUpdateShelves={persistShelves}
           onClose={() => setSelectedTitleId(null)}
           onUpdate={handleUpdateTitle}
           onDelete={handleDeleteTitle}
@@ -575,8 +575,8 @@ export function App() {
       {showAddModal && (
         <AddTitleModal
           defaultMediaType={nav.kind === 'media' ? nav.mediaType : 'movie'}
-          shelfLocations={shelfLocations}
-          onUpdateShelfLocations={persistShelfLocations}
+          shelves={shelves}
+          onUpdateShelves={persistShelves}
           onClose={() => setShowAddModal(false)}
           onCreate={handleCreateTitle}
         />

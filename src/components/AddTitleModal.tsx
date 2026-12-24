@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Plus, Search, Sparkles, X } from 'lucide-react';
 import {
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
@@ -11,22 +11,24 @@ import { CollectionService, generateId } from '../services/CollectionService';
 import { MetadataSourceService } from '../services/MetadataSourceService';
 import { PosterArt } from './MediaHelpers';
 import { ShelfLocationSelect } from './ShelfLocationSelect';
+import { useModalDialog } from '../hooks/useModalDialog';
 
 const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
 
 export function AddTitleModal({
   defaultMediaType = 'movie',
-  shelfLocations,
-  onUpdateShelfLocations,
+  shelves,
+  onUpdateShelves,
   onClose,
   onCreate,
 }: {
   defaultMediaType?: MediaType;
-  shelfLocations: string[];
-  onUpdateShelfLocations: (next: string[]) => void;
+  shelves: string[];
+  onUpdateShelves: (next: string[]) => void;
   onClose: () => void;
   onCreate: (title: Title) => void;
 }) {
+  const { titleId, dialogRef } = useModalDialog(onClose);
   const [tab, setTab] = useState<'search' | 'manual'>('search');
   const [mediaType, setMediaType] = useState<MediaType>(defaultMediaType);
 
@@ -34,6 +36,7 @@ export function AddTitleModal({
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<MetadataCandidate[]>([]);
+  const [searchNotice, setSearchNotice] = useState<string | undefined>();
   const [selectedCandidate, setSelectedCandidate] = useState<MetadataCandidate | null>(null);
 
   // Separate Physical & Digital Holding state so both can be entered simultaneously
@@ -41,7 +44,7 @@ export function AddTitleModal({
   const [physicalFormat, setPhysicalFormat] = useState(
     PLATFORM_SUGGESTIONS[defaultMediaType].physical[0],
   );
-  const [physicalShelfLocation, setPhysicalShelfLocation] = useState('');
+  const [physicalShelf, setPhysicalShelf] = useState('');
   const [physicalNotes, setPhysicalNotes] = useState('');
 
   const [hasDigital, setHasDigital] = useState(false);
@@ -61,6 +64,7 @@ export function AddTitleModal({
     setDigitalPlatform(PLATFORM_SUGGESTIONS[next].digital[0]);
     setSelectedCandidate(null);
     setResults([]);
+    setSearchNotice(undefined);
   };
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
@@ -70,7 +74,7 @@ export function AddTitleModal({
         CollectionService.createHolding({
           kind: 'physical',
           platformOrFormat: physicalFormat.trim(),
-          shelfLocation: physicalShelfLocation.trim() || undefined,
+          shelf: physicalShelf.trim() || undefined,
           notes: physicalNotes.trim() || undefined,
           ownedSeasons: defaultSeasons,
         }),
@@ -95,8 +99,10 @@ export function AddTitleModal({
 
   const handleSearch = async () => {
     setSearching(true);
-    const items = await MetadataSourceService.search(query, mediaType);
-    setResults(items);
+    setSearchNotice(undefined);
+    const response = await MetadataSourceService.searchWithStatus(query, mediaType);
+    setResults(response.candidates);
+    setSearchNotice(response.notice);
     setSearching(false);
   };
 
@@ -123,7 +129,7 @@ export function AddTitleModal({
         matchedAt: new Date().toISOString(),
       },
       holdings,
-      shelfIds: [],
+      listIds: [],
       metadata: selectedCandidate.metadata,
       addedAt: new Date().toISOString(),
     };
@@ -154,7 +160,7 @@ export function AddTitleModal({
       coverMonogram: mono,
       match: { status: 'unmatched' },
       holdings,
-      shelfIds: [],
+      listIds: [],
       metadata:
         mediaType === 'movie'
           ? { mediaType: 'movie', director: creator, cast: [], genres: [], synopsis: '' }
@@ -200,9 +206,17 @@ export function AddTitleModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h2 className="modal-title">Add Title</h2>
+          <h2 id={titleId} className="modal-title">Add Title</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
@@ -262,46 +276,69 @@ export function AddTitleModal({
                 <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   Searching {MEDIA_TYPE_META[mediaType].source}...
                 </div>
-              ) : results.length > 0 ? (
-                <div className="candidate-list">
-                  {results.map((cand) => {
-                    const isSelected = selectedCandidate?.externalId === cand.externalId;
-                    return (
-                      <div
-                        key={cand.externalId}
-                        className="candidate-card"
-                        style={{
-                          cursor: 'pointer',
-                          borderColor: isSelected ? 'var(--accent)' : undefined,
-                          background: isSelected ? 'var(--accent-soft)' : undefined,
-                        }}
-                        onClick={() => setSelectedCandidate(cand)}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                          <PosterArt
-                            gradient={cand.coverGradient}
-                            accent={cand.coverAccent}
-                            monogram={cand.coverMonogram}
-                            mediaType={cand.mediaType}
-                            size="mini"
-                          />
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-                              {cand.title} {cand.year ? `(${cand.year})` : ''}
+              ) : (
+                <>
+                  {searchNotice && (
+                    <div
+                      role="note"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                      <span>{searchNotice}</span>
+                    </div>
+                  )}
+                  {results.length > 0 ? (
+                    <div className="candidate-list">
+                      {results.map((cand) => {
+                        const isSelected = selectedCandidate?.externalId === cand.externalId;
+                        return (
+                          <div
+                            key={cand.externalId}
+                            className="candidate-card"
+                            style={{
+                              cursor: 'pointer',
+                              borderColor: isSelected ? 'var(--accent)' : undefined,
+                              background: isSelected ? 'var(--accent-soft)' : undefined,
+                            }}
+                            onClick={() => setSelectedCandidate(cand)}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                              <PosterArt
+                                gradient={cand.coverGradient}
+                                accent={cand.coverAccent}
+                                monogram={cand.coverMonogram}
+                                mediaType={cand.mediaType}
+                                size="mini"
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+                                  {cand.title} {cand.year ? `(${cand.year})` : ''}
+                                </div>
+                                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                                  {cand.subtitle}
+                                </div>
+                              </div>
                             </div>
-                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                              {cand.subtitle}
-                            </div>
+                            <span className="badge badge-accent">
+                              {isSelected ? 'Selected' : `${Math.round(cand.confidence * 100)}%`}
+                            </span>
                           </div>
-                        </div>
-                        <span className="badge badge-accent">
-                          {isSelected ? 'Selected' : `${Math.round(cand.confidence * 100)}%`}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </>
+              )}
             </>
           ) : (
             <div className="form-grid">
@@ -397,10 +434,10 @@ export function AddTitleModal({
               <div className="field">
                 <label>Shelf</label>
                 <ShelfLocationSelect
-                  value={physicalShelfLocation}
-                  onChange={setPhysicalShelfLocation}
-                  options={shelfLocations}
-                  onUpdateOptions={onUpdateShelfLocations}
+                  value={physicalShelf}
+                  onChange={setPhysicalShelf}
+                  options={shelves}
+                  onUpdateOptions={onUpdateShelves}
                   disabled={!hasPhysical}
                 />
               </div>

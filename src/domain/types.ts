@@ -18,7 +18,7 @@ export interface Holding {
   platformOrFormat: string;
   notes?: string;
   /** Physical storage location (for physical Holdings only). */
-  shelfLocation?: string;
+  shelf?: string;
   /** For TV shows: specific season numbers covered by this Holding (1-indexed). */
   ownedSeasons?: number[];
   acquiredAt?: string;
@@ -111,13 +111,13 @@ export interface Title {
   coverImageUrl?: string;
   match: MatchInfo;
   holdings: Holding[];
-  shelfIds: string[];
+  listIds: string[];
   metadata: MediaMetadata;
   addedAt: string;
   userRating?: number;
 }
 
-export interface Shelf {
+export interface List {
   id: string;
   name: string;
   description?: string;
@@ -158,6 +158,8 @@ export interface ImportDraftRow {
   ownedSeasons?: number[];
   /** Extra parsed hints from CSV/Calibre/MP3 tags */
   creatorHint?: string;
+  publisherHint?: string;
+  isbnHint?: string;
   trackCountHint?: number;
   tracklistHint?: Track[];
   existingTitleId?: string;
