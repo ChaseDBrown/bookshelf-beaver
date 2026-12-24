@@ -269,4 +269,77 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(findBestMatch(MOCK_METADATA_CATALOG, 'No Such Movie Anywhere', 'movie')).toBeUndefined();
     });
   });
+
+  describe('when simulated/fallback matches are disabled', () => {
+    beforeEach(() => {
+      SettingsService.setSimulatedMatchesEnabled(false);
+    });
+
+    it('returns no candidates and a notice for unconfigured TMDB and Comic Vine', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const movieRes = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
+      expect(movieRes.candidates).toEqual([]);
+      expect(movieRes.notice).toMatch(/TMDB API key/i);
+      expect(movieRes.notice).toMatch(/disabled/i);
+
+      const comicRes = await MetadataSourceService.searchWithStatus('Saga', 'comic');
+      expect(comicRes.candidates).toEqual([]);
+      expect(comicRes.notice).toMatch(/Comic Vine API key/i);
+      expect(comicRes.notice).toMatch(/disabled/i);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('returns no candidates and a notice for unsupported IGDB', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
+      expect(res.candidates).toEqual([]);
+      expect(res.notice).toMatch(/IGDB/i);
+      expect(res.notice).toMatch(/disabled/i);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('returns no candidates and a notice when a live lookup fails', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(new Response('Server Error', { status: 500 })),
+      );
+
+      const res = await MetadataSourceService.searchWithStatus('Circe', 'book');
+      expect(res.candidates).toEqual([]);
+      expect(res.notice).toContain('500');
+      expect(res.notice).toMatch(/disabled/i);
+    });
+
+    it('returns no fallback candidates for empty queries or omitted mediaType', async () => {
+      const noTypeRes = await MetadataSourceService.searchWithStatus('Arrival');
+      expect(noTypeRes.candidates).toEqual([]);
+      expect(noTypeRes.notice).toMatch(/disabled/i);
+
+      const emptyRes = await MetadataSourceService.searchWithStatus('   ', 'game');
+      expect(emptyRes.candidates).toEqual([]);
+      expect(emptyRes.notice).toMatch(/disabled/i);
+    });
+
+    it('still performs live lookups when the provider is supported or configured', async () => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            docs: [{ key: '/works/OL1W', title: 'Piranesi', author_name: ['Susanna Clarke'] }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Piranesi', 'book');
+      expect(res.mode).toBe('live');
+      expect(res.candidates).toHaveLength(1);
+      expect(res.candidates[0].title).toBe('Piranesi');
+    });
+  });
 });

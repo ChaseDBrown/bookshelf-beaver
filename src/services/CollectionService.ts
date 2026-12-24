@@ -145,6 +145,14 @@ export const CollectionService = {
     return seed;
   },
 
+  async clearCollection(): Promise<CollectionState> {
+    const empty: CollectionState = { titles: [], lists: [], shelves: [] };
+    await withDb(async (db) => {
+      await writeFullCollection(db, empty);
+    });
+    return empty;
+  },
+
   async replaceCollection(state: CollectionState): Promise<CollectionState> {
     const next: CollectionState = {
       titles: structuredClone(state.titles),

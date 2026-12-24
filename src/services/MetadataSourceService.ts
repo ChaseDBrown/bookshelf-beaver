@@ -38,6 +38,31 @@ async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Pro
   }
 }
 
+function fallbackResponse(
+  source: MetadataSourceName,
+  query: string,
+  mediaType: MediaType | undefined,
+  enabledNotice?: string,
+  disabledNotice?: string,
+): MetadataSearchResponse {
+  if (!SettingsService.isSimulatedMatchesEnabled()) {
+    return {
+      source,
+      mode: 'fallback',
+      notice:
+        disabledNotice ??
+        'Simulated/fallback matches are disabled. Enable them in Settings to browse fallback results.',
+      candidates: [],
+    };
+  }
+  return {
+    source,
+    mode: 'fallback',
+    notice: enabledNotice,
+    candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, query, mediaType),
+  };
+}
+
 async function fetchLiveOrFallback<TPayload>(
   source: MetadataSourceName,
   url: string,
@@ -57,12 +82,13 @@ async function fetchLiveOrFallback<TPayload>(
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'network error';
-    return {
+    return fallbackResponse(
       source,
-      mode: 'fallback',
-      notice: `${source} lookup failed (${reason}). Showing fallback results.`,
-      candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, query, mediaType),
-    };
+      query,
+      mediaType,
+      `${source} lookup failed (${reason}). Showing fallback results.`,
+      `${source} lookup failed (${reason}). Simulated/fallback matches are disabled, so no fallback results were returned.`,
+    );
   }
 }
 
@@ -82,42 +108,34 @@ export const MetadataSourceService = {
     const clean = query.trim();
 
     if (!mediaType) {
-      return {
-        source: 'TMDB',
-        mode: 'fallback',
-        candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean),
-      };
+      return fallbackResponse('TMDB', clean, undefined);
     }
 
     const source = MEDIA_TYPE_META[mediaType].source;
     if (!clean) {
-      return {
-        source,
-        mode: 'fallback',
-        candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
-      };
+      return fallbackResponse(source, clean, mediaType);
     }
 
     if (mediaType === 'game') {
-      return {
+      return fallbackResponse(
         source,
-        mode: 'fallback',
-        notice:
-          'IGDB requires a server proxy in zero-backend mode. Showing fallback catalog results.',
-        candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
-      };
+        clean,
+        mediaType,
+        'IGDB requires a server proxy in zero-backend mode. Showing fallback catalog results.',
+        'IGDB requires a server proxy in zero-backend mode. Simulated/fallback matches are disabled, so no fallback results were returned.',
+      );
     }
 
     if (mediaType === 'comic') {
       const comicVineKey = SettingsService.getComicVineApiKey();
       if (!comicVineKey) {
-        return {
+        return fallbackResponse(
           source,
-          mode: 'fallback',
-          notice:
-            'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
-          candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
-        };
+          clean,
+          mediaType,
+          'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
+          'No Comic Vine API key configured. Add one in Settings for live lookups. Simulated/fallback matches are disabled, so no fallback results were returned.',
+        );
       }
 
       const url = `${COMIC_VINE_BASE_URL}/search/?api_key=${encodeURIComponent(comicVineKey)}&format=json&resources=volume&query=${encodeURIComponent(clean)}&limit=8`;
@@ -129,13 +147,13 @@ export const MetadataSourceService = {
     if (mediaType === 'movie' || mediaType === 'tv') {
       const tmdbKey = SettingsService.getTmdbApiKey();
       if (!tmdbKey) {
-        return {
+        return fallbackResponse(
           source,
-          mode: 'fallback',
-          notice:
-            'No TMDB API key configured. Add one in Settings for live Movie & TV lookups — showing fallback results.',
-          candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
-        };
+          clean,
+          mediaType,
+          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups — showing fallback results.',
+          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups. Simulated/fallback matches are disabled, so no fallback results were returned.',
+        );
       }
 
       const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
