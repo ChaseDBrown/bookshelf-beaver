@@ -6,8 +6,9 @@ import type {
   Title,
   Track,
 } from '../domain/types';
+import { MOCK_METADATA_CATALOG } from '../data/seed';
+import { findBestMatch } from '../domain/metadata';
 import { generateId } from './id';
-import { MetadataSourceService } from './MetadataSourceService';
 
 export interface ImportCandidatePayload {
   mediaType: MediaType;
@@ -145,7 +146,7 @@ function attachDuplicateDetection(
     );
     const autoMatchCandidate = existing
       ? undefined
-      : MetadataSourceService.findBestMatch(row.title, row.mediaType);
+      : findBestMatch(MOCK_METADATA_CATALOG, row.title, row.mediaType);
 
     return {
       ...row,

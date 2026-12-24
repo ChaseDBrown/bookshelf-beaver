@@ -8,9 +8,9 @@ import {
   type Title,
 } from '../domain/types';
 import { CollectionService, generateId } from '../services/CollectionService';
-import { MetadataSourceService } from '../services/MetadataSourceService';
 import { PosterArt } from './MediaHelpers';
 import { ShelfSelect } from './ShelfSelect';
+import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
 
 const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
@@ -33,10 +33,15 @@ export function AddTitleModal({
   const [mediaType, setMediaType] = useState<MediaType>(defaultMediaType);
 
   // Search tab state
-  const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [results, setResults] = useState<MetadataCandidate[]>([]);
-  const [searchNotice, setSearchNotice] = useState<string | undefined>();
+  const {
+    query,
+    setQuery,
+    searching,
+    results,
+    notice: searchNotice,
+    runSearch,
+    reset: resetSearch,
+  } = useMetadataSearch(mediaType);
   const [selectedCandidate, setSelectedCandidate] = useState<MetadataCandidate | null>(null);
 
   // Separate Physical & Digital Holding state so both can be entered simultaneously
@@ -63,8 +68,7 @@ export function AddTitleModal({
     setPhysicalFormat(PLATFORM_SUGGESTIONS[next].physical[0]);
     setDigitalPlatform(PLATFORM_SUGGESTIONS[next].digital[0]);
     setSelectedCandidate(null);
-    setResults([]);
-    setSearchNotice(undefined);
+    resetSearch();
   };
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
@@ -97,13 +101,8 @@ export function AddTitleModal({
     (hasPhysical && physicalFormat.trim().length > 0) ||
     (hasDigital && digitalPlatform.trim().length > 0);
 
-  const handleSearch = async () => {
-    setSearching(true);
-    setSearchNotice(undefined);
-    const response = await MetadataSourceService.searchWithStatus(query, mediaType);
-    setResults(response.candidates);
-    setSearchNotice(response.notice);
-    setSearching(false);
+  const handleSearch = () => {
+    void runSearch();
   };
 
   const handleCreateFromCandidate = () => {

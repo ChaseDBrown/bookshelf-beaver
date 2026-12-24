@@ -14,14 +14,6 @@ export interface MetadataSearchResponse {
   candidates: MetadataCandidate[];
 }
 
-export interface MetadataProviderStatus {
-  source: MetadataSourceName;
-  mediaTypes: MediaType[];
-  configured: boolean;
-  requiresApiKey: boolean;
-  notice?: string;
-}
-
 const COVER_STYLES: Record<MediaType, { coverGradient: string; coverAccent: string }> = {
   movie: {
     coverGradient: 'linear-gradient(155deg, #3c5d73 0%, #1f2e3b 60%, #10161d 100%)',
@@ -94,6 +86,23 @@ export function scoreMatch(
   const hits = qTokens.filter((t) => title.includes(t) || subtitle.includes(t)).length;
   if (hits > 0) return Math.min(0.89, 0.5 + (hits / qTokens.length) * 0.4);
   return 0;
+}
+
+export function findBestMatch(
+  catalog: MetadataCandidate[],
+  title: string,
+  mediaType: MediaType,
+): MetadataCandidate | undefined {
+  const q = title.trim().toLowerCase();
+  const candidates = catalog.filter((c) => c.mediaType === mediaType);
+  let best: { candidate: MetadataCandidate; score: number } | undefined;
+  for (const candidate of candidates) {
+    const score = scoreMatch(q, candidate);
+    if (score >= 0.7 && (!best || score > best.score)) {
+      best = { candidate: { ...candidate, confidence: score }, score };
+    }
+  }
+  return best?.candidate;
 }
 
 export function searchFallbackCatalog(

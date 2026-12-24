@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
+import { findBestMatch } from '../domain/metadata';
 import type { MediaType } from '../domain/types';
 import { MetadataSourceService } from './MetadataSourceService';
 import { SettingsService } from './SettingsService';
@@ -134,7 +135,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
         title: 'Interstellar',
         year: 2014,
       });
-      expect(MetadataSourceService.getLastNotice()).toBeUndefined();
+      expect(res.notice).toBeUndefined();
     });
 
     it('falls back with a Settings notice when TMDB API key is missing', async () => {
@@ -147,7 +148,6 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.mode).toBe('fallback');
       expect(res.notice).toMatch(/Settings/i);
       expect(res.candidates[0].title).toBe('Arrival');
-      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
     });
 
     it('falls back with a server-proxy notice for IGDB without calling fetch', async () => {
@@ -172,20 +172,23 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       expect(res.mode).toBe('fallback');
       expect(res.notice).toContain('429');
       expect(res.candidates[0].title).toBe('Circe');
-      expect(MetadataSourceService.getLastNotice()).toBe(res.notice);
     });
   });
 
   describe('fallback catalog and matching', () => {
     it('returns the full catalog when query is empty or whitespace', async () => {
-      const results = await MetadataSourceService.search('   ');
-      expect(results).toHaveLength(MOCK_METADATA_CATALOG.length);
+      const res = await MetadataSourceService.searchWithStatus('   ');
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toBeUndefined();
+      expect(res.candidates).toHaveLength(MOCK_METADATA_CATALOG.length);
     });
 
     it('scopes results to the requested mediaType', async () => {
-      const results = await MetadataSourceService.search('', 'game');
-      expect(results.length).toBeGreaterThan(0);
-      expect(results.every((c) => c.mediaType === 'game')).toBe(true);
+      const res = await MetadataSourceService.searchWithStatus('', 'game');
+      expect(res.mode).toBe('fallback');
+      expect(res.notice).toBeUndefined();
+      expect(res.candidates.length).toBeGreaterThan(0);
+      expect(res.candidates.every((c) => c.mediaType === 'game')).toBe(true);
     });
 
     it('returns a simulated fallback candidate plus capped catalog suggestions for unknown typed queries', async () => {
@@ -193,21 +196,22 @@ describe('MetadataSourceService (direct browser lookups)', () => {
 
       const types: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
       for (const mediaType of types) {
-        const results = await MetadataSourceService.search('Quantum Beaver Odyssey', mediaType);
-        expect(results.length).toBeGreaterThanOrEqual(2);
-        expect(results[0].title).toBe('Quantum Beaver Odyssey');
-        expect(results[0].mediaType).toBe(mediaType);
-        expect(results[0].confidence).toBe(0.91);
-        for (const extra of results.slice(1)) {
+        const res = await MetadataSourceService.searchWithStatus('Quantum Beaver Odyssey', mediaType);
+        expect(res.mode).toBe('fallback');
+        expect(res.candidates.length).toBeGreaterThanOrEqual(2);
+        expect(res.candidates[0].title).toBe('Quantum Beaver Odyssey');
+        expect(res.candidates[0].mediaType).toBe(mediaType);
+        expect(res.candidates[0].confidence).toBe(0.91);
+        for (const extra of res.candidates.slice(1)) {
           expect(extra.confidence).toBeLessThanOrEqual(0.58);
         }
       }
     });
 
     it('findBestMatch respects mediaType and 0.7 threshold', () => {
-      expect(MetadataSourceService.findBestMatch('Elden Ring', 'game')?.confidence).toBe(0.99);
-      expect(MetadataSourceService.findBestMatch('Elden Ring', 'movie')).toBeUndefined();
-      expect(MetadataSourceService.findBestMatch('No Such Movie Anywhere', 'movie')).toBeUndefined();
+      expect(findBestMatch(MOCK_METADATA_CATALOG, 'Elden Ring', 'game')?.confidence).toBe(0.99);
+      expect(findBestMatch(MOCK_METADATA_CATALOG, 'Elden Ring', 'movie')).toBeUndefined();
+      expect(findBestMatch(MOCK_METADATA_CATALOG, 'No Such Movie Anywhere', 'movie')).toBeUndefined();
     });
   });
 });
