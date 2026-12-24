@@ -4,6 +4,7 @@ import { assembleTitle } from '../domain/title';
 import {
   MEDIA_TYPE_META,
   PLATFORM_SUGGESTIONS,
+  parseIssueRange,
   type MediaType,
   type MetadataCandidate,
   type Title,
@@ -15,7 +16,7 @@ import { ShelfSelect } from './ShelfSelect';
 import { useMetadataSearch } from '../hooks/useMetadataSearch';
 import { useModalDialog } from '../hooks/useModalDialog';
 
-const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
+const MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
 
 export function AddTitleModal({
   defaultMediaType = 'movie',
@@ -53,17 +54,23 @@ export function AddTitleModal({
   );
   const [physicalShelf, setPhysicalShelf] = useState('');
   const [physicalNotes, setPhysicalNotes] = useState('');
+  const [physicalIssuesText, setPhysicalIssuesText] = useState('');
 
   const [hasDigital, setHasDigital] = useState(false);
   const [digitalPlatform, setDigitalPlatform] = useState(
     PLATFORM_SUGGESTIONS[defaultMediaType].digital[0],
   );
   const [digitalNotes, setDigitalNotes] = useState('');
+  const [digitalIssuesText, setDigitalIssuesText] = useState('');
 
   // Manual form state
   const [manualTitle, setManualTitle] = useState('');
   const [manualYear, setManualYear] = useState('');
   const [manualCreator, setManualCreator] = useState('');
+  const [manualPublisher, setManualPublisher] = useState('');
+  const [manualArtists, setManualArtists] = useState('');
+  const [manualVolume, setManualVolume] = useState('');
+  const [manualTotalIssues, setManualTotalIssues] = useState('');
 
   const handleMediaTypeChange = (next: MediaType) => {
     setMediaType(next);
@@ -75,6 +82,10 @@ export function AddTitleModal({
 
   const buildInitialHoldings = (defaultSeasons?: number[]) => {
     const list = [];
+    const physicalIssues =
+      mediaType === 'comic' ? parseIssueRange(physicalIssuesText) : [];
+    const digitalIssues =
+      mediaType === 'comic' ? parseIssueRange(digitalIssuesText) : [];
     if (hasPhysical && physicalFormat.trim()) {
       list.push(
         CollectionService.createHolding({
@@ -83,6 +94,7 @@ export function AddTitleModal({
           shelf: physicalShelf.trim() || undefined,
           notes: physicalNotes.trim() || undefined,
           ownedSeasons: defaultSeasons,
+          ...(physicalIssues.length > 0 ? { ownedIssues: physicalIssues } : {}),
         }),
       );
     }
@@ -93,6 +105,7 @@ export function AddTitleModal({
           platformOrFormat: digitalPlatform.trim(),
           notes: digitalNotes.trim() || undefined,
           ownedSeasons: defaultSeasons,
+          ...(digitalIssues.length > 0 ? { ownedIssues: digitalIssues } : {}),
         }),
       );
     }
@@ -131,6 +144,16 @@ export function AddTitleModal({
     const holdings = buildInitialHoldings(ownedSeasons);
     const firstPlatform = holdings[0]?.platformOrFormat ?? 'Unknown';
     const yearNum = Number(manualYear);
+    const volumeNum = Number(manualVolume);
+    const totalIssuesNum = Number(manualTotalIssues);
+    const writers = manualCreator
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const artists = manualArtists
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     const newTitle = assembleTitle({
       id: generateId('title'),
       mediaType,
@@ -139,6 +162,15 @@ export function AddTitleModal({
       holdings,
       metadataHints: {
         creator: manualCreator,
+        writers: writers.length > 0 ? writers : undefined,
+        artists: artists.length > 0 ? artists : undefined,
+        publisher: manualPublisher.trim() || undefined,
+        volume:
+          Number.isInteger(volumeNum) && volumeNum > 0 ? volumeNum : undefined,
+        totalIssues:
+          Number.isInteger(totalIssuesNum) && totalIssuesNum > 0
+            ? totalIssuesNum
+            : undefined,
         platforms: [firstPlatform],
         ownedSeasons,
       },
@@ -302,15 +334,17 @@ export function AddTitleModal({
                       ? 'Creator'
                       : mediaType === 'book'
                         ? 'Author'
-                        : mediaType === 'game'
-                          ? 'Developer'
-                          : 'Artist'}
+                        : mediaType === 'comic'
+                          ? 'Writer(s)'
+                          : mediaType === 'game'
+                            ? 'Developer'
+                            : 'Artist'}
                 </label>
                 <input
                   className="input"
                   value={manualCreator}
                   onChange={(e) => setManualCreator(e.target.value)}
-                  placeholder="Optional"
+                  placeholder={mediaType === 'comic' ? 'Comma-separated (e.g. Scott Snyder)' : 'Optional'}
                 />
               </div>
               <div className="field">
@@ -323,6 +357,50 @@ export function AddTitleModal({
                   placeholder="e.g. 2024"
                 />
               </div>
+              {mediaType === 'comic' && (
+                <>
+                  <div className="field">
+                    <label>Publisher</label>
+                    <input
+                      className="input"
+                      value={manualPublisher}
+                      onChange={(e) => setManualPublisher(e.target.value)}
+                      placeholder="e.g. DC Comics, Image Comics"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Artist(s)</label>
+                    <input
+                      className="input"
+                      value={manualArtists}
+                      onChange={(e) => setManualArtists(e.target.value)}
+                      placeholder="Comma-separated (optional)"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Volume</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      value={manualVolume}
+                      onChange={(e) => setManualVolume(e.target.value)}
+                      placeholder="e.g. 2"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Total Issues</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      value={manualTotalIssues}
+                      onChange={(e) => setManualTotalIssues(e.target.value)}
+                      placeholder="Optional"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -395,6 +473,19 @@ export function AddTitleModal({
                   style={{ opacity: hasPhysical ? 1 : 0.5 }}
                 />
               </div>
+              {mediaType === 'comic' && (
+                <div className="field">
+                  <label>Issues Covered (optional)</label>
+                  <input
+                    className="input"
+                    disabled={!hasPhysical}
+                    value={physicalIssuesText}
+                    onChange={(e) => setPhysicalIssuesText(e.target.value)}
+                    placeholder="e.g. 1-12, 14, 18-20 (blank for one-shot)"
+                    style={{ opacity: hasPhysical ? 1 : 0.5 }}
+                  />
+                </div>
+              )}
             </div>
 
             <div
@@ -454,6 +545,19 @@ export function AddTitleModal({
                   style={{ opacity: hasDigital ? 1 : 0.5 }}
                 />
               </div>
+              {mediaType === 'comic' && (
+                <div className="field">
+                  <label>Issues Covered (optional)</label>
+                  <input
+                    className="input"
+                    disabled={!hasDigital}
+                    value={digitalIssuesText}
+                    onChange={(e) => setDigitalIssuesText(e.target.value)}
+                    placeholder="e.g. 1-12, 14, 18-20 (blank for one-shot)"
+                    style={{ opacity: hasDigital ? 1 : 0.5 }}
+                  />
+                </div>
+              )}
             </div>
           </div>
           {!hasValidHolding && (

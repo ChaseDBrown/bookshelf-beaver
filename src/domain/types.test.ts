@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatIssueRanges,
   formatSeasonRanges,
+  getCombinedOwnedIssues,
   getCombinedOwnedSeasons,
   getOwnershipSummary,
+  getRunCoverage,
+  parseIssueRange,
   type Holding,
   type Title,
 } from './types';
@@ -126,5 +130,76 @@ describe('formatSeasonRanges', () => {
     const input = [5, 1, 3, 2];
     expect(formatSeasonRanges(input)).toBe('S1–S3, S5');
     expect(input).toEqual([5, 1, 3, 2]);
+  });
+});
+
+describe('parseIssueRange', () => {
+  it('parses single issues, hyphen/en-dash ranges, and # prefixes', () => {
+    expect(parseIssueRange('1-4, #6, 9–11, 2')).toEqual([1, 2, 3, 4, 6, 9, 10, 11]);
+  });
+
+  it('handles reversed ranges and ignores invalid tokens', () => {
+    expect(parseIssueRange('5-3, abc, 0, -2, , 10')).toEqual([3, 4, 5, 10]);
+  });
+
+  it('returns an empty array for blank input', () => {
+    expect(parseIssueRange('   ')).toEqual([]);
+  });
+});
+
+describe('formatIssueRanges', () => {
+  it('returns "No issues" for an empty array', () => {
+    expect(formatIssueRanges([])).toBe('No issues');
+  });
+
+  it('formats mixed ranges and deduplicates unsorted input', () => {
+    expect(formatIssueRanges([12, 1, 2, 3, 2, 6, 10, 11])).toBe('#1–#3, #6, #10–#12');
+  });
+});
+
+describe('getCombinedOwnedIssues', () => {
+  it('returns an empty array for non-comic titles', () => {
+    const movie = makeTitle({
+      mediaType: 'movie',
+      holdings: [makeHolding({ ownedIssues: [1, 2] })],
+    });
+    expect(getCombinedOwnedIssues(movie)).toEqual([]);
+  });
+
+  it('deduplicates overlapping issues across multiple Holdings', () => {
+    const comic = makeTitle({
+      mediaType: 'comic',
+      holdings: [
+        makeHolding({ id: 'h-1', kind: 'physical', ownedIssues: [1, 2, 3, 4, 5, 6] }),
+        makeHolding({ id: 'h-2', kind: 'physical', ownedIssues: [4, 5, 6, 7, 8] }),
+        makeHolding({ id: 'h-3', kind: 'digital' }),
+      ],
+    });
+    expect(getCombinedOwnedIssues(comic)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+});
+
+describe('getRunCoverage', () => {
+  it('computes owned and total issues within a bounded run', () => {
+    expect(
+      getRunCoverage([1, 2, 3, 10, 11, 55], {
+        label: 'Snyder & Capullo',
+        writers: ['Scott Snyder'],
+        artists: ['Greg Capullo'],
+        startIssue: 1,
+        endIssue: 51,
+      }),
+    ).toEqual({ owned: 5, total: 51 });
+  });
+
+  it('computes owned count without total for ongoing runs', () => {
+    expect(
+      getRunCoverage([1, 2, 5, 6], {
+        label: 'Vaughan & Staples',
+        writers: ['Brian K. Vaughan'],
+        artists: ['Fiona Staples'],
+        startIssue: 1,
+      }),
+    ).toEqual({ owned: 4, total: undefined });
   });
 });

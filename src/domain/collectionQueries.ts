@@ -26,6 +26,8 @@ export function getTitlePrimaryCreator(title: Title): string {
       return m.creator;
     case 'book':
       return m.authors.join(', ');
+    case 'comic':
+      return m.writers.length > 0 ? m.writers.join(', ') : m.publisher;
     case 'game':
       return m.developer;
     case 'music':
@@ -93,6 +95,15 @@ export function filterTitles(titles: Title[], filters: CollectionFilterOptions):
         ...(t.metadata.mediaType === 'game' ? t.metadata.platforms : []),
         ...(t.metadata.mediaType === 'movie' || t.metadata.mediaType === 'tv'
           ? t.metadata.cast
+          : []),
+        ...(t.metadata.mediaType === 'comic'
+          ? [
+              t.metadata.publisher,
+              t.metadata.imprint ?? '',
+              ...t.metadata.writers,
+              ...t.metadata.artists,
+              ...t.metadata.runs.flatMap((r) => [r.label, ...r.writers, ...r.artists]),
+            ]
           : []),
       ]
         .join(' ')

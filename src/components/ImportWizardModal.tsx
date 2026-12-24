@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   MEDIA_TYPE_META,
+  formatIssueRanges,
   formatSeasonRanges,
   type ImportDraftRow,
   type ImportSourceKind,
@@ -24,7 +25,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 
 function getSourceIcon(kind: ImportSourceKind) {
   if (kind === 'calibre_library') return <BookMarked size={18} />;
-  if (kind === 'mp3_folder') return <FolderOpen size={18} />;
+  if (kind === 'mp3_folder' || kind === 'cbz_folder') return <FolderOpen size={18} />;
   return <FileSpreadsheet size={18} />;
 }
 
@@ -70,7 +71,9 @@ export function ImportWizardModal({
       const parsed =
         sourceKind === 'calibre_library'
           ? await ImportService.importCalibreFiles(files, existingTitles)
-          : await ImportService.importMp3Files(files, existingTitles);
+          : sourceKind === 'cbz_folder'
+            ? await ImportService.importComicFiles(files, existingTitles)
+            : await ImportService.importMp3Files(files, existingTitles);
       setRows(parsed);
       setFileName(folderLabel);
       setStep(2);
@@ -242,7 +245,9 @@ export function ImportWizardModal({
                         aria-label={
                           selectedPreset.kind === 'calibre_library'
                             ? 'Choose Calibre library folder'
-                            : 'Choose music folder'
+                            : selectedPreset.kind === 'cbz_folder'
+                              ? 'Choose comic archive folder'
+                              : 'Choose music folder'
                         }
                         onChange={(e) => void handleFolderSelected(e.target.files)}
                       />
@@ -256,7 +261,9 @@ export function ImportWizardModal({
                           ? 'Scanning...'
                           : selectedPreset.kind === 'calibre_library'
                             ? 'Choose Calibre Folder'
-                            : 'Choose Music Folder'}
+                            : selectedPreset.kind === 'cbz_folder'
+                              ? 'Choose Comic Folder'
+                              : 'Choose Music Folder'}
                       </button>
                     </div>
                     {scanError && (
@@ -327,6 +334,9 @@ export function ImportWizardModal({
                               {MEDIA_TYPE_META[row.mediaType].singular}
                               {row.year ? ` · ${row.year}` : ''}
                               {row.ownedSeasons ? ` · ${formatSeasonRanges(row.ownedSeasons)}` : ''}
+                              {row.ownedIssues && row.ownedIssues.length > 0
+                                ? ` · ${formatIssueRanges(row.ownedIssues)}`
+                                : ''}
                               {row.trackCountHint ? ` · ${row.trackCountHint} tracks` : ''}
                             </div>
                           </td>

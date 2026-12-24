@@ -1,4 +1,4 @@
-export type MediaType = 'movie' | 'tv' | 'book' | 'game' | 'music';
+export type MediaType = 'movie' | 'tv' | 'book' | 'comic' | 'game' | 'music';
 
 export type HoldingKind = 'physical' | 'digital';
 
@@ -8,7 +8,8 @@ export type MetadataSourceName =
   | 'TMDB'
   | 'Open Library'
   | 'IGDB'
-  | 'MusicBrainz';
+  | 'MusicBrainz'
+  | 'Comic Vine';
 
 export type ThemeId = 'cinema-dark' | 'warm-bookshelf' | 'clean-catalog';
 
@@ -21,6 +22,8 @@ export interface Holding {
   shelf?: string;
   /** For TV shows: specific season numbers covered by this Holding (1-indexed). */
   ownedSeasons?: number[];
+  /** For Comic Series: specific issue numbers covered by this Holding (1-indexed). */
+  ownedIssues?: number[];
   acquiredAt?: string;
 }
 
@@ -84,10 +87,34 @@ export interface MusicMetadata {
   synopsis?: string;
 }
 
+export interface ComicRun {
+  label: string;
+  writers: string[];
+  artists: string[];
+  startIssue?: number;
+  endIssue?: number;
+}
+
+export interface ComicMetadata {
+  mediaType: 'comic';
+  publisher: string;
+  imprint?: string;
+  volume?: number;
+  writers: string[];
+  artists: string[];
+  runs: ComicRun[];
+  totalIssues?: number;
+  status: 'Ongoing' | 'Ended' | 'Limited Series' | 'One-Shot' | 'Unknown';
+  genres: string[];
+  rating?: number;
+  synopsis: string;
+}
+
 export type MediaMetadata =
   | MovieMetadata
   | TvMetadata
   | BookMetadata
+  | ComicMetadata
   | GameMetadata
   | MusicMetadata;
 
@@ -142,6 +169,8 @@ export type ImportSourceKind =
   | 'movies_tv_csv'
   | 'books_csv'
   | 'calibre_library'
+  | 'comics_csv'
+  | 'cbz_folder'
   | 'games_csv'
   | 'mp3_folder';
 
@@ -156,6 +185,7 @@ export interface ImportDraftRow {
   platformOrFormat: string;
   notes?: string;
   ownedSeasons?: number[];
+  ownedIssues?: number[];
   /** Extra parsed hints from CSV/Calibre/MP3 tags */
   creatorHint?: string;
   publisherHint?: string;
@@ -175,6 +205,7 @@ export const MEDIA_TYPE_META: Record<
   movie: { label: 'Movies', singular: 'Movie', source: 'TMDB', aspect: 'portrait' },
   tv: { label: 'TV Shows', singular: 'TV Show', source: 'TMDB', aspect: 'portrait' },
   book: { label: 'Books', singular: 'Book', source: 'Open Library', aspect: 'portrait' },
+  comic: { label: 'Comics', singular: 'Comic Series', source: 'Comic Vine', aspect: 'portrait' },
   game: { label: 'Video Games', singular: 'Video Game', source: 'IGDB', aspect: 'portrait' },
   music: { label: 'Music', singular: 'Album', source: 'MusicBrainz', aspect: 'square' },
 };
@@ -191,6 +222,24 @@ export const PLATFORM_SUGGESTIONS: Record<MediaType, { physical: string[]; digit
   book: {
     physical: ['Hardcover', 'Trade Paperback', 'Mass Market', 'Box Set'],
     digital: ['Kindle', 'Kobo', 'Calibre EPUB', 'Audible', 'Apple Books'],
+  },
+  comic: {
+    physical: [
+      'Single Issues (Floppies)',
+      'Trade Paperback (TPB)',
+      'Hardcover',
+      'Omnibus',
+      'Compendium',
+      'Deluxe Edition',
+    ],
+    digital: [
+      'Kindle / ComiXology',
+      'Marvel Unlimited',
+      'DC Universe Infinite',
+      'CBZ / CBR',
+      'Apple Books',
+      'Hoopla',
+    ],
   },
   game: {
     physical: ['Nintendo Switch', 'PS5', 'PS4', 'Xbox Series X', 'N64', 'SNES', '3DS'],
@@ -239,4 +288,86 @@ export function formatSeasonRanges(seasons: number[]): string {
   }
   ranges.push(start === end ? `S${start}` : `S${start}–S${end}`);
   return ranges.join(', ');
+}
+
+export function parseIssueRange(input: string): number[] {
+  const set = new Set<number>();
+  const parts = input.split(',');
+  for (const rawPart of parts) {
+    const part = rawPart.trim().replace(/^#/, '');
+    if (!part) continue;
+    const rangeMatch = part.match(/^(\d+)\s*[–-]\s*#?(\d+)$/);
+    if (rangeMatch) {
+      const a = Number(rangeMatch[1]);
+      const b = Number(rangeMatch[2]);
+      if (Number.isInteger(a) && Number.isInteger(b) && a > 0 && b > 0) {
+        const start = Math.min(a, b);
+        const end = Math.max(a, b);
+        // Guard against accidental huge ranges freezing the UI
+        if (end - start <= 2000) {
+          for (let i = start; i <= end; i++) set.add(i);
+        }
+      }
+      continue;
+    }
+    const singleMatch = part.match(/^(\d+)$/);
+    if (singleMatch) {
+      const n = Number(singleMatch[1]);
+      if (Number.isInteger(n) && n > 0) set.add(n);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+export function formatIssueRanges(issues: number[]): string {
+  if (issues.length === 0) return 'No issues';
+  const sorted = Array.from(new Set(issues)).sort((a, b) => a - b);
+  const ranges: string[] = [];
+  let start = sorted[0];
+  let end = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === end + 1) {
+      end = sorted[i];
+    } else {
+      ranges.push(start === end ? `#${start}` : `#${start}–#${end}`);
+      start = sorted[i];
+      end = sorted[i];
+    }
+  }
+  ranges.push(start === end ? `#${start}` : `#${start}–#${end}`);
+  return ranges.join(', ');
+}
+
+export function getCombinedOwnedIssues(title: Title): number[] {
+  if (title.mediaType !== 'comic') return [];
+  const set = new Set<number>();
+  for (const h of title.holdings) {
+    for (const issue of h.ownedIssues ?? []) {
+      set.add(issue);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+export function getRunCoverage(
+  ownedIssues: number[],
+  run: ComicRun,
+): { owned: number; total?: number } {
+  const uniqueOwned = new Set(ownedIssues);
+  if (run.startIssue === undefined && run.endIssue === undefined) {
+    return { owned: uniqueOwned.size };
+  }
+  const start = run.startIssue ?? 1;
+  const end = run.endIssue;
+  let owned = 0;
+  for (const issue of uniqueOwned) {
+    if (issue >= start && (end === undefined || issue <= end)) {
+      owned++;
+    }
+  }
+  const total =
+    run.startIssue !== undefined && run.endIssue !== undefined && run.endIssue >= run.startIssue
+      ? run.endIssue - run.startIssue + 1
+      : undefined;
+  return { owned, total };
 }

@@ -8,7 +8,7 @@ import {
   coverStyleForMediaType,
 } from './title';
 
-const ALL_MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'game', 'music'];
+const ALL_MEDIA_TYPES: MediaType[] = ['movie', 'tv', 'book', 'comic', 'game', 'music'];
 
 function makeHolding(overrides: Partial<Holding> = {}): Holding {
   return {
@@ -56,7 +56,7 @@ describe('buildMonogram', () => {
 });
 
 describe('coverStyleForMediaType', () => {
-  it('returns gradient and accent for all five media types', () => {
+  it('returns gradient and accent for all six media types', () => {
     for (const mediaType of ALL_MEDIA_TYPES) {
       const style = coverStyleForMediaType(mediaType);
       expect(style.coverGradient).toContain('linear-gradient');
@@ -138,6 +138,42 @@ describe('buildDefaultMetadata', () => {
       publisher: 'Chilton Books',
       isbn: '978-0441172719',
       pageCount: 412,
+      genres: [],
+      synopsis: '',
+    });
+  });
+
+  it('builds valid default metadata for comic', () => {
+    expect(buildDefaultMetadata('comic')).toEqual({
+      mediaType: 'comic',
+      publisher: 'Unknown',
+      writers: ['Unknown'],
+      artists: [],
+      runs: [],
+      status: 'Unknown',
+      genres: [],
+      synopsis: '',
+    });
+    expect(
+      buildDefaultMetadata('comic', {
+        publisher: 'DC Comics',
+        imprint: 'Vertigo',
+        volume: 2,
+        writers: ['Neil Gaiman'],
+        artists: ['Sam Kieth'],
+        totalIssues: 75,
+        comicStatus: 'Ended',
+      }),
+    ).toEqual({
+      mediaType: 'comic',
+      publisher: 'DC Comics',
+      imprint: 'Vertigo',
+      volume: 2,
+      writers: ['Neil Gaiman'],
+      artists: ['Sam Kieth'],
+      runs: [],
+      totalIssues: 75,
+      status: 'Ended',
       genres: [],
       synopsis: '',
     });

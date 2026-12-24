@@ -14,45 +14,55 @@ describe('SettingsService', () => {
   it('returns empty settings when nothing is stored', () => {
     expect(SettingsService.getSettings()).toEqual({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: '',
     });
     expect(SettingsService.getTmdbApiKey()).toBeUndefined();
+    expect(SettingsService.getComicVineApiKey()).toBeUndefined();
     expect(SettingsService.getGoogleClientId()).toBeUndefined();
   });
 
   it('saves and trims settings across reads', () => {
     const saved = SettingsService.saveSettings({
       tmdbApiKey: '  tmdb-secret-123  ',
+      comicVineApiKey: '  cv-secret-456  ',
       googleClientId: '  12345.apps.googleusercontent.com  ',
     });
 
     expect(saved).toEqual({
       tmdbApiKey: 'tmdb-secret-123',
+      comicVineApiKey: 'cv-secret-456',
       googleClientId: '12345.apps.googleusercontent.com',
     });
     expect(SettingsService.getSettings()).toEqual(saved);
     expect(SettingsService.getTmdbApiKey()).toBe('tmdb-secret-123');
+    expect(SettingsService.getComicVineApiKey()).toBe('cv-secret-456');
   });
 
   it('clears individual values when saved as blank', () => {
     SettingsService.saveSettings({
       tmdbApiKey: 'tmdb-abc',
+      comicVineApiKey: 'cv-abc',
       googleClientId: 'client-xyz',
     });
 
     SettingsService.saveSettings({
       tmdbApiKey: '   ',
+      comicVineApiKey: '   ',
       googleClientId: 'client-xyz',
     });
     expect(SettingsService.getTmdbApiKey()).toBeUndefined();
+    expect(SettingsService.getComicVineApiKey()).toBeUndefined();
     expect(SettingsService.getSettings().googleClientId).toBe('client-xyz');
 
     SettingsService.saveSettings({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: '',
     });
     expect(SettingsService.getSettings()).toEqual({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: '',
     });
   });
@@ -60,12 +70,14 @@ describe('SettingsService', () => {
   it('clears all settings with clearSettings()', () => {
     SettingsService.saveSettings({
       tmdbApiKey: 'tmdb-abc',
+      comicVineApiKey: 'cv-abc',
       googleClientId: 'client-xyz',
     });
 
     SettingsService.clearSettings();
     expect(SettingsService.getSettings()).toEqual({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: '',
     });
   });
@@ -77,6 +89,7 @@ describe('SettingsService', () => {
 
     SettingsService.saveSettings({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: 'override-id',
     });
     expect(SettingsService.getGoogleClientId('build-time-id')).toBe('override-id');
@@ -86,6 +99,7 @@ describe('SettingsService', () => {
     globalThis.localStorage.setItem('bookshelf-beaver:settings', '{not-json');
     expect(SettingsService.getSettings()).toEqual({
       tmdbApiKey: '',
+      comicVineApiKey: '',
       googleClientId: '',
     });
   });

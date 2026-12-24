@@ -23,7 +23,11 @@ describe('GoogleDriveService (client-side GIS + Drive REST v3)', () => {
     expect(GoogleDriveService.getClientId('build-client-id')).toBe('build-client-id');
     expect(GoogleDriveService.getStatus('build-client-id').configured).toBe(true);
 
-    SettingsService.saveSettings({ tmdbApiKey: '', googleClientId: 'override-client-id' });
+    SettingsService.saveSettings({
+      tmdbApiKey: '',
+      comicVineApiKey: '',
+      googleClientId: 'override-client-id',
+    });
     expect(GoogleDriveService.getClientId('build-client-id')).toBe('override-client-id');
   });
 

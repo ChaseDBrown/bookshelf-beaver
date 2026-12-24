@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import {
   MEDIA_TYPE_META,
+  formatIssueRanges,
   formatSeasonRanges,
+  getCombinedOwnedIssues,
   getCombinedOwnedSeasons,
   getOwnershipSummary,
   type List,
@@ -190,6 +192,8 @@ export function CollectionView({
             const ownership = getOwnershipSummary(title);
             const seasons = getCombinedOwnedSeasons(title);
             const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
+            const issues = getCombinedOwnedIssues(title);
+            const comicMeta = title.metadata.mediaType === 'comic' ? title.metadata : undefined;
             return (
               <button
                 key={title.id}
@@ -234,6 +238,12 @@ export function CollectionView({
                         {formatSeasonRanges(seasons)} / {tvMeta.totalSeasons}
                       </span>
                     )}
+                    {comicMeta && issues.length > 0 && (
+                      <span className="badge badge-neutral">
+                        {formatIssueRanges(issues)}
+                        {comicMeta.totalIssues ? ` / ${comicMeta.totalIssues}` : ''}
+                      </span>
+                    )}
                     {title.match.status !== 'matched' && (
                       <span
                         className={`badge ${
@@ -267,6 +277,8 @@ export function CollectionView({
               {titles.map((title) => {
                 const tvMeta = title.metadata.mediaType === 'tv' ? title.metadata : undefined;
                 const seasons = getCombinedOwnedSeasons(title);
+                const comicMeta = title.metadata.mediaType === 'comic' ? title.metadata : undefined;
+                const issues = getCombinedOwnedIssues(title);
                 const titleLists = lists.filter((l) => title.listIds.includes(l.id));
                 return (
                   <tr key={title.id} onClick={() => onSelectTitle(title)}>
@@ -305,11 +317,21 @@ export function CollectionView({
                             {h.ownedSeasons && h.ownedSeasons.length > 0
                               ? ` (${formatSeasonRanges(h.ownedSeasons)})`
                               : ''}
+                            {h.ownedIssues && h.ownedIssues.length > 0
+                              ? ` (${formatIssueRanges(h.ownedIssues)})`
+                              : ''}
                           </span>
                         ))}
                         {tvMeta && (
                           <span className="badge badge-neutral">
                             Total: {seasons.length}/{tvMeta.totalSeasons}
+                          </span>
+                        )}
+                        {comicMeta && issues.length > 0 && (
+                          <span className="badge badge-neutral">
+                            {comicMeta.totalIssues
+                              ? `${issues.length}/${comicMeta.totalIssues} issues`
+                              : `${issues.length} issues`}
                           </span>
                         )}
                       </div>

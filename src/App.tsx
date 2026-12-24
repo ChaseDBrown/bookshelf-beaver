@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   CheckCircle2,
   Disc3,
@@ -54,6 +55,7 @@ const MEDIA_NAV: { type: MediaType; icon: typeof Film }[] = [
   { type: 'movie', icon: Film },
   { type: 'tv', icon: Tv },
   { type: 'book', icon: BookOpen },
+  { type: 'comic', icon: BookMarked },
   { type: 'game', icon: Gamepad2 },
   { type: 'music', icon: Disc3 },
 ];
@@ -255,7 +257,7 @@ export function App() {
           'Custom cross-media List.'
         : nav.kind === 'shelf'
           ? `Physical Holdings located on "${nav.shelfName}".`
-          : 'Every Movie, TV Show, Book, Video Game, and Album in your collection.';
+          : 'Every Movie, TV Show, Book, Comic Series, Video Game, and Album in your collection.';
 
   if (loadError) {
     return (
@@ -492,7 +494,7 @@ export function App() {
                   setNav({ kind: 'all' });
                 }
               }}
-              placeholder="Search titles, directors, authors, platforms (e.g. Switch, Steam)..."
+              placeholder="Search titles, directors, authors, writers, runs, platforms..."
             />
             {searchQuery && (
               <button

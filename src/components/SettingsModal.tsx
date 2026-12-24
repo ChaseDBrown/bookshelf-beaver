@@ -14,18 +14,24 @@ export function SettingsModal({ onClose, onNotify }: Props) {
   const buildTimeClientId = SettingsService.getBuildTimeGoogleClientId();
 
   const [tmdbApiKey, setTmdbApiKey] = useState(initial.tmdbApiKey);
+  const [comicVineApiKey, setComicVineApiKey] = useState(initial.comicVineApiKey);
   const [googleClientId, setGoogleClientId] = useState(initial.googleClientId);
   const [showTmdbKey, setShowTmdbKey] = useState(false);
+  const [showComicVineKey, setShowComicVineKey] = useState(false);
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
-    SettingsService.saveSettings({ tmdbApiKey, googleClientId });
+    SettingsService.saveSettings({ tmdbApiKey, comicVineApiKey, googleClientId });
     onNotify('Saved browser-local settings');
     onClose();
   };
 
   const handleClearTmdb = () => {
     setTmdbApiKey('');
+  };
+
+  const handleClearComicVine = () => {
+    setComicVineApiKey('');
   };
 
   const handleClearGoogleClientId = () => {
@@ -99,6 +105,43 @@ export function SettingsModal({ onClose, onNotify }: Props) {
               <small className="field-hint">
                 Used for direct browser lookups against the TMDB Metadata Source for movies and TV
                 shows. Leave blank to use the built-in fallback catalog.
+              </small>
+            </div>
+
+            <div className="field full">
+              <label htmlFor="settings-comicvine-key">Comic Vine API Key (optional)</label>
+              <div className="field-row">
+                <input
+                  id="settings-comicvine-key"
+                  className="input"
+                  type={showComicVineKey ? 'text' : 'password'}
+                  value={comicVineApiKey}
+                  onChange={(event) => setComicVineApiKey(event.target.value)}
+                  placeholder="Enter your Comic Vine API key"
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowComicVineKey((visible) => !visible)}
+                  aria-label={showComicVineKey ? 'Hide Comic Vine API key' : 'Show Comic Vine API key'}
+                >
+                  {showComicVineKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={handleClearComicVine}
+                  disabled={!comicVineApiKey}
+                  aria-label="Clear Comic Vine API key"
+                >
+                  <Trash2 size={14} />
+                  Clear
+                </button>
+              </div>
+              <small className="field-hint">
+                Used for Comic Vine Metadata Source lookups for Comic Series. Falls back to the
+                built-in catalog if blank or blocked by CORS in the browser.
               </small>
             </div>
 

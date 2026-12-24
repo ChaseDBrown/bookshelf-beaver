@@ -1,9 +1,11 @@
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import {
+  mapComicVineResults,
   mapMusicBrainzResults,
   mapOpenLibraryResults,
   mapTmdbResults,
   searchFallbackCatalog,
+  type ComicVineSearchPayload,
   type MetadataSearchResponse,
   type MusicBrainzSearchPayload,
   type OpenLibrarySearchPayload,
@@ -16,6 +18,7 @@ import { SettingsService } from './SettingsService';
 const OPEN_LIBRARY_BASE_URL = 'https://openlibrary.org';
 const MUSICBRAINZ_BASE_URL = 'https://musicbrainz.org';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
+const COMIC_VINE_BASE_URL = 'https://comicvine.gamespot.com/api';
 const REQUEST_TIMEOUT_MS = 6000;
 
 async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -103,6 +106,24 @@ export const MetadataSourceService = {
           'IGDB requires a server proxy in zero-backend mode. Showing fallback catalog results.',
         candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
       };
+    }
+
+    if (mediaType === 'comic') {
+      const comicVineKey = SettingsService.getComicVineApiKey();
+      if (!comicVineKey) {
+        return {
+          source,
+          mode: 'fallback',
+          notice:
+            'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
+          candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, clean, mediaType),
+        };
+      }
+
+      const url = `${COMIC_VINE_BASE_URL}/search/?api_key=${encodeURIComponent(comicVineKey)}&format=json&resources=volume&query=${encodeURIComponent(clean)}&limit=8`;
+      return fetchLiveOrFallback<ComicVineSearchPayload>(source, url, clean, mediaType, (payload) =>
+        mapComicVineResults(payload, clean),
+      );
     }
 
     if (mediaType === 'movie' || mediaType === 'tv') {

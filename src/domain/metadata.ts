@@ -390,3 +390,59 @@ export function mapMusicBrainzResults(
     .filter((c): c is MetadataCandidate => c !== null)
     .sort((a, b) => b.confidence - a.confidence);
 }
+
+export interface ComicVineSearchPayload {
+  results?: Array<{
+    id?: number;
+    name?: string;
+    start_year?: string | number | null;
+    count_of_issues?: number | null;
+    publisher?: { name?: string | null } | null;
+    deck?: string | null;
+  }>;
+}
+
+export function mapComicVineResults(
+  payload: ComicVineSearchPayload,
+  query: string,
+): MetadataCandidate[] {
+  const results = payload.results ?? [];
+  const style = coverStyleForMediaType('comic');
+
+  return results
+    .slice(0, 8)
+    .map((item): MetadataCandidate | null => {
+      const title = item.name?.trim();
+      if (!title || item.id === undefined) return null;
+
+      const publisher = item.publisher?.name?.trim() || 'Unknown';
+      const issueCount =
+        typeof item.count_of_issues === 'number' && item.count_of_issues > 0
+          ? item.count_of_issues
+          : undefined;
+      const subtitle = issueCount
+        ? `${publisher} · ${issueCount} issues`
+        : publisher;
+
+      const base: MetadataCandidate = {
+        externalId: `cv-${item.id}`,
+        source: 'Comic Vine',
+        mediaType: 'comic',
+        title,
+        year: parseYear(item.start_year),
+        confidence: 0.78,
+        subtitle,
+        ...style,
+        coverMonogram: buildMonogram(title),
+        metadata: buildDefaultMetadata('comic', {
+          publisher,
+          totalIssues: issueCount,
+          synopsis: item.deck?.trim() ?? '',
+        }),
+      };
+
+      return finalizeConfidence(query, base, 0.78);
+    })
+    .filter((c): c is MetadataCandidate => c !== null)
+    .sort((a, b) => b.confidence - a.confidence);
+}

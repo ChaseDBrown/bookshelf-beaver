@@ -126,7 +126,49 @@ const album: Title = {
   addedAt: '2025-01-05',
 };
 
-const titles = [movie, tv, game, book, album];
+const comic: Title = {
+  id: 'c1',
+  mediaType: 'comic',
+  title: 'Daredevil',
+  year: 1964,
+  coverGradient: '',
+  coverAccent: '',
+  coverMonogram: 'DD',
+  match: { status: 'matched', source: 'Comic Vine' },
+  holdings: [
+    {
+      id: 'h7',
+      kind: 'physical',
+      platformOrFormat: 'Omnibus',
+      shelf: 'Living Room',
+      ownedIssues: [168, 169, 170],
+    },
+  ],
+  listIds: ['list-fav'],
+  metadata: {
+    mediaType: 'comic',
+    publisher: 'Marvel Comics',
+    imprint: 'Marvel Knights',
+    volume: 1,
+    writers: ['Frank Miller'],
+    artists: ['Klaus Janson'],
+    runs: [
+      {
+        label: 'Born Again',
+        writers: ['Frank Miller'],
+        artists: ['David Mazzucchelli'],
+        startIssue: 227,
+        endIssue: 233,
+      },
+    ],
+    status: 'Ended',
+    genres: ['Noir'],
+    synopsis: 'Hell’s Kitchen.',
+  },
+  addedAt: '2025-01-06',
+};
+
+const titles = [movie, tv, game, book, album, comic];
 
 const defaultFilters = {
   ownershipFilter: 'all' as const,
@@ -140,6 +182,7 @@ describe('collectionQueries', () => {
     expect(getTitlePrimaryCreator(movie)).toBe('Denis Villeneuve');
     expect(getTitlePrimaryCreator(tv)).toBe('Tony Gilroy');
     expect(getTitlePrimaryCreator(book)).toBe('Frank Herbert');
+    expect(getTitlePrimaryCreator(comic)).toBe('Frank Miller');
     expect(getTitlePrimaryCreator(game)).toBe('Supergiant Games');
     expect(getTitlePrimaryCreator(album)).toBe('Miles Davis');
   });
@@ -153,6 +196,7 @@ describe('collectionQueries', () => {
     it('scopes by media type', () => {
       expect(scopeTitlesByNav(titles, { kind: 'media', mediaType: 'game' })).toEqual([game]);
       expect(scopeTitlesByNav(titles, { kind: 'media', mediaType: 'music' })).toEqual([album]);
+      expect(scopeTitlesByNav(titles, { kind: 'media', mediaType: 'comic' })).toEqual([comic]);
     });
 
     it('scopes by list membership', () => {
@@ -160,6 +204,7 @@ describe('collectionQueries', () => {
         movie,
         game,
         album,
+        comic,
       ]);
       expect(scopeTitlesByNav(titles, { kind: 'list', listId: 'missing' })).toEqual([]);
     });
@@ -168,6 +213,7 @@ describe('collectionQueries', () => {
       expect(scopeTitlesByNav(titles, { kind: 'shelf', shelfName: 'Living Room' })).toEqual([
         movie,
         album,
+        comic,
       ]);
       expect(scopeTitlesByNav(titles, { kind: 'shelf', shelfName: 'Bedroom' })).toEqual([book]);
     });
@@ -180,6 +226,7 @@ describe('collectionQueries', () => {
         'Apple TV',
         'Hardcover',
         'Nintendo Switch',
+        'Omnibus',
         'PS5',
         'Steam',
         'Vinyl LP',
@@ -193,6 +240,7 @@ describe('collectionQueries', () => {
       expect(filterTitles(titles, { ...defaultFilters, ownershipFilter: 'physical' })).toEqual([
         book,
         album,
+        comic,
       ]);
       expect(filterTitles(titles, { ...defaultFilters, ownershipFilter: 'digital' })).toEqual([
         tv,
@@ -224,10 +272,11 @@ describe('collectionQueries', () => {
         movie,
         book,
         album,
+        comic,
       ]);
     });
 
-    it('searches across titles, creators, years, formats, genres, game platforms, and cast', () => {
+    it('searches across titles, creators, years, formats, genres, game platforms, cast, and comic runs', () => {
       expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'amy adams' })).toEqual([movie]);
       expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'stellan' })).toEqual([tv]);
       expect(filterTitles(titles, { ...defaultFilters, searchQuery: '  SWITCH ' })).toEqual([game]);
@@ -236,6 +285,15 @@ describe('collectionQueries', () => {
         album,
       ]);
       expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'jazz' })).toEqual([album]);
+      expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'born again' })).toEqual([
+        comic,
+      ]);
+      expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'mazzucchelli' })).toEqual([
+        comic,
+      ]);
+      expect(filterTitles(titles, { ...defaultFilters, searchQuery: 'marvel knights' })).toEqual([
+        comic,
+      ]);
     });
 
     it('combines multiple filters together', () => {
