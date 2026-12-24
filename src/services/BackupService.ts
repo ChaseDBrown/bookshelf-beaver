@@ -11,6 +11,7 @@ import {
   type SafetySnapshotSummary,
 } from '../domain/backup';
 import { CollectionService, type CollectionState } from './CollectionService';
+import { GoogleDriveService } from './GoogleDriveService';
 import { SAFETY_SNAPSHOTS_STORE, reqToPromise, txComplete, withDb } from './idb';
 
 export type {
@@ -189,38 +190,6 @@ async function readLatestSafetySnapshotRecord(): Promise<SafetySnapshotRecord | 
   });
 }
 
-async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const data = (await res.json()) as { error?: string };
-    if (data && typeof data.error === 'string' && data.error.trim()) {
-      return data.error;
-    }
-  } catch {
-    // ignore non-JSON body
-  }
-  return fallback;
-}
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      ...(init?.body && !(init.body instanceof ArrayBuffer) && !ArrayBuffer.isView(init.body)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...init?.headers,
-    },
-  });
-  if (!res.ok) {
-    const msg = await parseErrorMessage(res, `Request failed (${res.status})`);
-    throw new Error(msg);
-  }
-  if (res.status === 204) {
-    return undefined as T;
-  }
-  return (await res.json()) as T;
-}
-
 export const BackupService = {
   async downloadLocalBackup(): Promise<{ blob: Blob; filename: string }> {
     const collection = await CollectionService.loadAll();
@@ -286,68 +255,62 @@ export const BackupService = {
     };
   },
 
-  // --- Google Drive endpoints (migrated to client-side OAuth in #28) ---
+  // --- Google Drive (client-side GIS + Drive REST v3) ---
 
   async getDriveStatus(): Promise<GoogleDriveStatus> {
-    return requestJson<GoogleDriveStatus>('/api/gdrive/status');
+    return GoogleDriveService.getStatus();
   },
 
-  async getDriveAuthUrl(): Promise<string> {
-    const data = await requestJson<{ url: string }>('/api/gdrive/auth-url');
-    return data.url;
+  async connectDrive(): Promise<GoogleDriveStatus> {
+    return GoogleDriveService.connect();
   },
 
   async disconnectDrive(): Promise<GoogleDriveStatus> {
-    return requestJson<GoogleDriveStatus>('/api/gdrive/disconnect', { method: 'POST' });
+    return GoogleDriveService.disconnect();
   },
 
   async listDriveFolders(parentId: string = 'root'): Promise<DriveFolder[]> {
-    const data = await requestJson<{ folders: DriveFolder[] }>(
-      `/api/gdrive/folders?parentId=${encodeURIComponent(parentId)}`,
-    );
-    return data.folders;
+    return GoogleDriveService.listFolders(parentId);
   },
 
   async createDriveFolder(name: string, parentId: string = 'root'): Promise<DriveFolder> {
-    return requestJson<DriveFolder>('/api/gdrive/folders', {
-      method: 'POST',
-      body: JSON.stringify({ name, parentId }),
-    });
+    return GoogleDriveService.createFolder(name, parentId);
   },
 
   async selectDriveFolder(folder: { id: string; name: string }): Promise<GoogleDriveStatus> {
-    return requestJson<GoogleDriveStatus>('/api/gdrive/folder', {
-      method: 'PUT',
-      body: JSON.stringify(folder),
-    });
+    return GoogleDriveService.selectFolder(folder);
   },
 
   async uploadDriveBackup(): Promise<DriveBackupFile> {
-    return requestJson<DriveBackupFile>('/api/gdrive/backups', { method: 'POST' });
+    const { blob, filename } = await this.downloadLocalBackup();
+    return GoogleDriveService.uploadBackup(blob, filename);
   },
 
   async listDriveBackups(): Promise<DriveBackupFile[]> {
-    const data = await requestJson<{ backups: DriveBackupFile[] }>('/api/gdrive/backups');
-    return data.backups;
+    return GoogleDriveService.listBackups();
   },
 
   async deleteDriveBackup(fileId: string): Promise<void> {
-    await requestJson<void>(`/api/gdrive/backups/${encodeURIComponent(fileId)}`, {
-      method: 'DELETE',
-    });
+    await GoogleDriveService.deleteBackup(fileId);
   },
 
   async inspectDriveBackup(fileId: string): Promise<BackupPreview> {
-    return requestJson<BackupPreview>(
-      `/api/gdrive/backups/${encodeURIComponent(fileId)}/inspect`,
-      { method: 'POST' },
-    );
+    const raw = await GoogleDriveService.downloadBackupText(fileId);
+    const sizeBytes = new TextEncoder().encode(raw).byteLength;
+    return parseAndValidateBackup(raw, sizeBytes).preview;
   },
 
   async restoreDriveBackup(fileId: string): Promise<RestoreResult> {
-    return requestJson<RestoreResult>(
-      `/api/gdrive/backups/${encodeURIComponent(fileId)}/restore`,
-      { method: 'POST' },
-    );
+    const raw = await GoogleDriveService.downloadBackupText(fileId);
+    const sizeBytes = new TextEncoder().encode(raw).byteLength;
+    const { document, preview } = parseAndValidateBackup(raw, sizeBytes);
+    const current = await CollectionService.loadAll();
+    const safetySnapshot = await saveLatestSafetySnapshot(current);
+    const collection = await CollectionService.replaceCollection(document.collection);
+    return {
+      collection,
+      counts: preview.counts,
+      safetySnapshot,
+    };
   },
 };

@@ -1,8 +1,17 @@
 import { expect, test } from '@playwright/test';
 
-test.beforeEach(async ({ page, request }) => {
-  await request.post('/api/reset');
+test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await page.evaluate(async () => {
+    window.localStorage.clear();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase('bookshelf-beaver');
+      req.onsuccess = () => resolve();
+      req.onerror = () => resolve();
+      req.onblocked = () => resolve();
+    });
+  });
+  await page.reload();
   await expect(page.getByText('Bookshelf Beaver')).toBeVisible();
 });
 
@@ -222,11 +231,10 @@ test('Backup & Restore modal opens from sidebar footer and shows local controls 
   await page.getByRole('complementary').getByRole('button', { name: 'Backup & Restore' }).click();
   const dialog = page.getByRole('dialog', { name: 'Backup & Restore' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Download Backup (.sqlite)' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Download Backup (.json)' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Restore from Local File' })).toBeVisible();
-  await expect(dialog).toContainText('GOOGLE_CLIENT_ID');
-  await expect(dialog).toContainText('GOOGLE_CLIENT_SECRET');
-  await expect(dialog).toContainText('GOOGLE_REDIRECT_URI');
+  await expect(dialog).toContainText('VITE_GOOGLE_CLIENT_ID');
+  await expect(dialog).toContainText('drive.file');
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

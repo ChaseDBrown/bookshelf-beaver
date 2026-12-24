@@ -23,6 +23,7 @@ import {
   type RestoreResult,
   type SafetySnapshotSummary,
 } from '../services/BackupService';
+import { DriveAuthExpiredError } from '../services/GoogleDriveService';
 
 interface Props {
   onClose: () => void;
@@ -79,17 +80,28 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
 
   const currentFolder = folderStack[folderStack.length - 1];
 
+  const handleDriveError = useCallback((err: unknown, fallback: string) => {
+    if (err instanceof DriveAuthExpiredError) {
+      setDriveStatus((prev) =>
+        prev ? { ...prev, connected: false, authExpired: true } : prev,
+      );
+      setDriveBackups([]);
+      setShowFolderBrowser(false);
+    }
+    setDriveError(err instanceof Error ? err.message : fallback);
+  }, []);
+
   const loadDriveBackups = useCallback(async () => {
     setLoadingBackups(true);
     try {
       const list = await BackupService.listDriveBackups();
       setDriveBackups(list);
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to list Google Drive Backups.');
+      handleDriveError(err, 'Failed to list Google Drive Backups.');
     } finally {
       setLoadingBackups(false);
     }
-  }, []);
+  }, [handleDriveError]);
 
   const refreshDriveStatus = useCallback(async () => {
     setDriveLoading(true);
@@ -126,19 +138,6 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     void refreshDriveStatus();
   }, [refreshDriveStatus]);
 
-  useEffect(() => {
-    const allowedOrigins = new Set([window.location.origin, 'http://127.0.0.1:3001', 'http://localhost:3001']);
-    const handleMessage = (event: MessageEvent) => {
-      if (!allowedOrigins.has(event.origin)) return;
-      if (event.data && typeof event.data === 'object' && event.data.type === 'gdrive-connected') {
-        void refreshDriveStatus();
-        onNotify('Connected to Google Drive');
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [refreshDriveStatus, onNotify]);
-
   const loadFolders = useCallback(async (parentId: string) => {
     setLoadingFolders(true);
     setDriveError(null);
@@ -146,11 +145,11 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
       const items = await BackupService.listDriveFolders(parentId);
       setFolders(items);
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to load folders.');
+      handleDriveError(err, 'Failed to load folders.');
     } finally {
       setLoadingFolders(false);
     }
-  }, []);
+  }, [handleDriveError]);
 
   const handleOpenFolderBrowser = () => {
     setShowFolderBrowser(true);
@@ -317,13 +316,14 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     setDriveBusy(true);
     setDriveError(null);
     try {
-      const url = await BackupService.getDriveAuthUrl();
-      const popup = window.open(url, 'bookshelf-beaver-gdrive-oauth', 'width=540,height=680');
-      if (!popup) {
-        setDriveError('Popup was blocked by the browser. Allow popups to connect Google Drive.');
+      const status = await BackupService.connectDrive();
+      setDriveStatus(status);
+      if (status.folder) {
+        await loadDriveBackups();
       }
+      onNotify('Connected to Google Drive');
     } catch (err) {
-      setDriveError(err instanceof Error ? err.message : 'Failed to start Google Drive connection.');
+      handleDriveError(err, 'Failed to connect Google Drive.');
     } finally {
       setDriveBusy(false);
     }
@@ -576,13 +576,12 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
             ) : !driveStatus?.configured ? (
               <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'grid', gap: 6 }}>
                 <p style={{ margin: 0 }}>
-                  Google Drive Backup is not configured on this server. To enable it, set these
-                  environment variables and restart:
+                  Google Drive Backup is not configured. Set the build-time public Client ID env
+                  var or add an override in Settings (uses client-side OAuth with the{' '}
+                  <code>drive.file</code> scope):
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  <code>GOOGLE_CLIENT_ID</code>
-                  <code>GOOGLE_CLIENT_SECRET</code>
-                  <code>GOOGLE_REDIRECT_URI</code>
+                  <code>VITE_GOOGLE_CLIENT_ID</code>
                 </div>
                 <p style={{ margin: 0, fontSize: 12 }}>
                   Local Backup &amp; Restore works without any Google configuration.
@@ -591,8 +590,9 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
             ) : !driveStatus.connected ? (
               <div style={{ display: 'grid', gap: 10 }}>
                 <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>
-                  Connect your Google Drive account to save and restore Backups directly from a folder
-                  of your choice.
+                  {driveStatus.authExpired
+                    ? 'Your Google Drive session expired. Reconnect to continue accessing your Backup folder.'
+                    : 'Connect your Google Drive account to save and restore Backups in an app-managed folder (drive.file scope).'}
                 </p>
                 <div>
                   <button
@@ -601,7 +601,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
                     disabled={driveBusy}
                   >
                     <Cloud size={14} />
-                    Connect Google Drive
+                    {driveStatus.authExpired ? 'Reconnect Google Drive' : 'Connect Google Drive'}
                   </button>
                 </div>
               </div>
