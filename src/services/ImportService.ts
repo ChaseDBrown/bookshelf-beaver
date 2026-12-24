@@ -194,6 +194,40 @@ function unionListIds(existing: string[], incoming: string[]): string[] {
   return next;
 }
 
+const DIGITAL_PLATFORM_KEYWORDS = [
+  'steam',
+  'eshop',
+  'gog',
+  'kindle',
+  'apple tv',
+  'prime',
+  'audible',
+  'mp3',
+  'epub',
+  'cbz',
+  'cbr',
+  'comixology',
+  'unlimited',
+  'hoopla',
+  'digital',
+  'store',
+];
+
+function parseFormats(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[;,]/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 function parseDigitalSources(raw: string | undefined): string[] {
   if (!raw || !raw.trim()) return [];
   return raw
@@ -589,7 +623,7 @@ export const ImportService = {
         }
       }
 
-      const rawFormat = (platformIdx >= 0 ? cols[platformIdx] : undefined)?.trim() || '';
+      const formats = platformIdx >= 0 ? parseFormats(cols[platformIdx]) : [];
       const digitalSources =
         digitalSourceIdx >= 0 ? parseDigitalSources(cols[digitalSourceIdx]) : [];
 
@@ -628,54 +662,37 @@ export const ImportService = {
         }
       };
 
-      if (isMoviesOrTv && !rawFormat && digitalSources.length > 0) {
+      if (isMoviesOrTv && formats.length === 0 && digitalSources.length > 0) {
         pushDigitalRows();
         continue;
       }
 
-      const platformOrFormat =
-        rawFormat ||
-        (mediaType === 'game'
+      const defaultFormat =
+        mediaType === 'game'
           ? 'Nintendo Switch'
           : mediaType === 'book'
             ? 'Hardcover'
             : mediaType === 'comic'
               ? 'Trade Paperback (TPB)'
-              : 'Blu-ray');
-
-      let holdingKind: HoldingKind = 'physical';
+              : 'Blu-ray';
+      const resolvedFormats = formats.length > 0 ? formats : [defaultFormat];
       const rawKind = kindIdx >= 0 ? cols[kindIdx]?.toLowerCase() ?? '' : '';
-      const lowerPlatform = platformOrFormat.toLowerCase();
-      if (
-        rawKind.includes('dig') ||
-        [
-          'steam',
-          'eshop',
-          'gog',
-          'kindle',
-          'apple tv',
-          'prime',
-          'audible',
-          'mp3',
-          'epub',
-          'cbz',
-          'cbr',
-          'comixology',
-          'unlimited',
-          'hoopla',
-          'digital',
-          'store',
-        ].some((k) => lowerPlatform.includes(k))
-      ) {
-        holdingKind = 'digital';
-      }
 
-      rows.push({
-        id: generateId('imp'),
-        ...sharedFields,
-        holdingKind,
-        platformOrFormat,
-      });
+      for (const platformOrFormat of resolvedFormats) {
+        const lowerPlatform = platformOrFormat.toLowerCase();
+        const holdingKind: HoldingKind =
+          rawKind.includes('dig') ||
+          DIGITAL_PLATFORM_KEYWORDS.some((k) => lowerPlatform.includes(k))
+            ? 'digital'
+            : 'physical';
+
+        rows.push({
+          id: generateId('imp'),
+          ...sharedFields,
+          holdingKind,
+          platformOrFormat,
+        });
+      }
 
       if (isMoviesOrTv && digitalSources.length > 0) {
         pushDigitalRows();
