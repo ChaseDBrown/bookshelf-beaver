@@ -75,12 +75,13 @@ describe('ImportService', () => {
         'title,type,format,seasons',
         'The Bear,tv,Apple TV,"1-3, 5"',
         'Shogun,show,Blu-ray,"S2–4; 1"',
+        'Andor,show,Blu-ray,"S2–S4"',
         'Reversed Show,series,DVD,"4-2, 0, bad"',
         'Movie With Seasons,movie,Blu-ray,"1-3"',
       ].join('\n');
 
       const rows = ImportService.parseCsvText('movies_tv_csv', csv, []);
-      expect(rows).toHaveLength(4);
+      expect(rows).toHaveLength(5);
 
       expect(rows[0].mediaType).toBe('tv');
       expect(rows[0].ownedSeasons).toEqual([1, 2, 3, 5]);
@@ -91,8 +92,11 @@ describe('ImportService', () => {
       expect(rows[2].mediaType).toBe('tv');
       expect(rows[2].ownedSeasons).toEqual([2, 3, 4]);
 
-      expect(rows[3].mediaType).toBe('movie');
-      expect(rows[3].ownedSeasons).toBeUndefined();
+      expect(rows[3].mediaType).toBe('tv');
+      expect(rows[3].ownedSeasons).toEqual([2, 3, 4]);
+
+      expect(rows[4].mediaType).toBe('movie');
+      expect(rows[4].ownedSeasons).toBeUndefined();
     });
 
     it('skips blank lines and rows with empty titles', () => {

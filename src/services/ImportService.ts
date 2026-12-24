@@ -80,7 +80,7 @@ function parseSeasonsToken(raw: string | undefined): number[] | undefined {
   const parts = raw.split(/[;,]/).map((p) => p.trim()).filter(Boolean);
   for (const part of parts) {
     const cleaned = part.replace(/^s/i, '');
-    const range = cleaned.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    const range = cleaned.match(/^(\d+)\s*[-–]\s*s?(\d+)$/i);
     if (range) {
       const start = Number(range[1]);
       const end = Number(range[2]);
