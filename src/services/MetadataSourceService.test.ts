@@ -116,6 +116,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
                 release_date: '2014-11-05',
                 overview: 'A team travels through a wormhole.',
                 vote_average: 8.44,
+                poster_path: '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
               },
             ],
           }),
@@ -135,8 +136,57 @@ describe('MetadataSourceService (direct browser lookups)', () => {
         externalId: 'tmdb-movie-157336',
         title: 'Interstellar',
         year: 2014,
+        coverImageUrl: 'https://image.tmdb.org/t/p/w342/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
       });
       expect(res.notice).toBeUndefined();
+    });
+
+    it('passes year to TMDB and retries without year when no results match', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'user-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ results: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 693134,
+                  title: 'Dune: Part Two',
+                  release_date: '2024-02-27',
+                  poster_path: '/dune2.jpg',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const res = await MetadataSourceService.searchWithStatus('Dune: Part Two', 'movie', {
+        year: 2023,
+      });
+
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        'https://api.themoviedb.org/3/search/movie?api_key=user-tmdb-key&query=Dune%3A%20Part%20Two&year=2023',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        2,
+        'https://api.themoviedb.org/3/search/movie?api_key=user-tmdb-key&query=Dune%3A%20Part%20Two',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(res.mode).toBe('live');
+      expect(res.candidates[0]).toMatchObject({
+        externalId: 'tmdb-movie-693134',
+        coverImageUrl: 'https://image.tmdb.org/t/p/w342/dune2.jpg',
+      });
     });
 
     it('falls back with a Settings notice when TMDB API key is missing', async () => {
@@ -270,9 +320,9 @@ describe('MetadataSourceService (direct browser lookups)', () => {
     });
   });
 
-  describe('when simulated/fallback matches are disabled', () => {
+  describe('when demo mode is off', () => {
     beforeEach(() => {
-      SettingsService.setSimulatedMatchesEnabled(false);
+      SettingsService.setDemoMode(false);
     });
 
     it('returns no candidates and a notice for unconfigured TMDB and Comic Vine', async () => {
@@ -282,12 +332,12 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       const movieRes = await MetadataSourceService.searchWithStatus('Arrival', 'movie');
       expect(movieRes.candidates).toEqual([]);
       expect(movieRes.notice).toMatch(/TMDB API key/i);
-      expect(movieRes.notice).toMatch(/disabled/i);
+      expect(movieRes.notice).toMatch(/Demo mode is off/i);
 
       const comicRes = await MetadataSourceService.searchWithStatus('Saga', 'comic');
       expect(comicRes.candidates).toEqual([]);
       expect(comicRes.notice).toMatch(/Comic Vine API key/i);
-      expect(comicRes.notice).toMatch(/disabled/i);
+      expect(comicRes.notice).toMatch(/Demo mode is off/i);
 
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -299,7 +349,7 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       const res = await MetadataSourceService.searchWithStatus('Elden Ring', 'game');
       expect(res.candidates).toEqual([]);
       expect(res.notice).toMatch(/IGDB/i);
-      expect(res.notice).toMatch(/disabled/i);
+      expect(res.notice).toMatch(/Demo mode is off/i);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -311,18 +361,19 @@ describe('MetadataSourceService (direct browser lookups)', () => {
 
       const res = await MetadataSourceService.searchWithStatus('Circe', 'book');
       expect(res.candidates).toEqual([]);
+      expect(res.errorStatus).toBe(500);
       expect(res.notice).toContain('500');
-      expect(res.notice).toMatch(/disabled/i);
+      expect(res.notice).toMatch(/Demo mode is off/i);
     });
 
     it('returns no fallback candidates for empty queries or omitted mediaType', async () => {
       const noTypeRes = await MetadataSourceService.searchWithStatus('Arrival');
       expect(noTypeRes.candidates).toEqual([]);
-      expect(noTypeRes.notice).toMatch(/disabled/i);
+      expect(noTypeRes.notice).toMatch(/Demo mode is off/i);
 
       const emptyRes = await MetadataSourceService.searchWithStatus('   ', 'game');
       expect(emptyRes.candidates).toEqual([]);
-      expect(emptyRes.notice).toMatch(/disabled/i);
+      expect(emptyRes.notice).toMatch(/Demo mode is off/i);
     });
 
     it('still performs live lookups when the provider is supported or configured', async () => {

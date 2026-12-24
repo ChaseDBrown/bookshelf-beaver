@@ -804,9 +804,9 @@ describe('ImportService', () => {
     });
   });
 
-  describe('when simulated/fallback matches are disabled', () => {
+  describe('when demo mode is off', () => {
     it('does not attach fallback auto-match candidates during import and leaves created Titles unmatched', () => {
-      SettingsService.setSimulatedMatchesEnabled(false);
+      SettingsService.setDemoMode(false);
 
       const csv = [
         'title,platform,kind',
@@ -828,6 +828,175 @@ describe('ImportService', () => {
       const result = ImportService.commitImport([], [rows[1]]);
       expect(result.created).toBe(1);
       expect(result.titles[0].match.status).toBe('unmatched');
+    });
+
+    it('returns no rows from loadSamplePreset when demo mode is off', () => {
+      SettingsService.setDemoMode(false);
+      expect(ImportService.loadSamplePreset('movies_csv', SEED_TITLES)).toEqual([]);
+    });
+
+    it('matches movie and TV rows against live TMDB even when demo mode is off, deduplicates lookups, and propagates posters', async () => {
+      SettingsService.setDemoMode(false);
+      SettingsService.saveSettings({
+        tmdbApiKey: 'test-tmdb-key',
+        comicVineApiKey: '',
+        googleClientId: '',
+      });
+
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('search/movie') && url.includes('Interstellar')) {
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 157336,
+                  title: 'Interstellar',
+                  release_date: '2014-11-05',
+                  poster_path: '/interstellar.jpg',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('search/tv') && url.includes('Severance')) {
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  id: 95396,
+                  name: 'Severance',
+                  first_air_date: '2022-02-18',
+                  poster_path: '/severance.jpg',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'r1',
+          mediaType: 'movie',
+          title: 'Interstellar',
+          year: 2014,
+          holdingKind: 'physical',
+          platformOrFormat: '4K Blu-ray',
+          resolution: 'create_new',
+        },
+        {
+          id: 'r2',
+          mediaType: 'movie',
+          title: 'Interstellar',
+          year: 2014,
+          holdingKind: 'digital',
+          platformOrFormat: 'Apple TV',
+          resolution: 'create_new',
+        },
+        {
+          id: 'r3',
+          mediaType: 'movie',
+          title: 'Existing Movie',
+          holdingKind: 'digital',
+          platformOrFormat: 'Plex',
+          existingTitleId: 'existing-1',
+          existingTitleName: 'Existing Movie',
+          resolution: 'attach_holding',
+        },
+        {
+          id: 'r4',
+          mediaType: 'tv',
+          title: 'Severance',
+          year: 2022,
+          holdingKind: 'physical',
+          platformOrFormat: 'Blu-ray',
+          resolution: 'create_new',
+        },
+        {
+          id: 'r5',
+          mediaType: 'movie',
+          title: 'Obscure Unmatched Film',
+          holdingKind: 'physical',
+          platformOrFormat: 'DVD',
+          resolution: 'create_new',
+        },
+      ];
+
+      const matchedByRowId = new Map<string, ImportDraftRow['autoMatchCandidate']>();
+      const result = await ImportService.matchImportedRowsWithTmdb(rows, {
+        onGroupResult: ({ rowIds, candidate }) => {
+          for (const id of rowIds) matchedByRowId.set(id, candidate);
+        },
+      });
+
+      expect(result.authErrorNotice).toBeUndefined();
+      // r1 + r2 deduplicated, r3 skipped because it attaches to an existing Title
+      expect(result.total).toBe(3);
+      expect(result.completed).toBe(3);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      expect(matchedByRowId.get('r1')?.externalId).toBe('tmdb-movie-157336');
+      expect(matchedByRowId.get('r1')?.coverImageUrl).toBe(
+        'https://image.tmdb.org/t/p/w342/interstellar.jpg',
+      );
+      expect(matchedByRowId.get('r2')?.externalId).toBe('tmdb-movie-157336');
+      expect(matchedByRowId.has('r3')).toBe(false);
+      expect(matchedByRowId.get('r4')?.externalId).toBe('tmdb-tv-95396');
+      expect(matchedByRowId.get('r5')).toBeUndefined();
+
+      // Verify poster propagates on commitImport
+      const commit = ImportService.commitImport([], [
+        { ...rows[0], autoMatchCandidate: matchedByRowId.get('r1') },
+      ]);
+      expect(commit.titles[0].coverImageUrl).toBe(
+        'https://image.tmdb.org/t/p/w342/interstellar.jpg',
+      );
+    });
+
+    it('stops issuing further TMDB requests and returns authErrorNotice on HTTP 401', async () => {
+      SettingsService.setDemoMode(false);
+      SettingsService.saveSettings({
+        tmdbApiKey: 'bad-key',
+        comicVineApiKey: '',
+        googleClientId: '',
+      });
+
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response('Unauthorized', { status: 401 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const rows: ImportDraftRow[] = [
+        {
+          id: 'r1',
+          mediaType: 'movie',
+          title: 'Movie One',
+          holdingKind: 'physical',
+          platformOrFormat: 'Blu-ray',
+          resolution: 'create_new',
+        },
+        {
+          id: 'r2',
+          mediaType: 'movie',
+          title: 'Movie Two',
+          holdingKind: 'physical',
+          platformOrFormat: 'Blu-ray',
+          resolution: 'create_new',
+        },
+      ];
+
+      const result = await ImportService.matchImportedRowsWithTmdb(rows, { concurrency: 1 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result.authErrorNotice).toMatch(/401/);
+      expect(result.completed).toBe(0);
     });
 
     it('expands allSeasons on commit when a TV match provides totalSeasons > 0', () => {

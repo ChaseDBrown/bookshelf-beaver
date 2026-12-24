@@ -21,6 +21,15 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const COMIC_VINE_BASE_URL = 'https://comicvine.gamespot.com/api';
 const REQUEST_TIMEOUT_MS = 6000;
 
+class HttpStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
+
 async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -30,7 +39,7 @@ async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Pro
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      throw new HttpStatusError(res.status);
     }
     return (await res.json()) as T;
   } finally {
@@ -39,7 +48,7 @@ async function fetchJsonWithTimeout<T>(url: string, init: RequestInit = {}): Pro
 }
 
 const DISABLED_FALLBACK_NOTICE =
-  'Simulated/fallback matches are disabled, so no fallback results were returned.';
+  'Demo mode is off, so no fallback results were returned.';
 
 function fallbackResponse(
   source: MetadataSourceName,
@@ -47,15 +56,17 @@ function fallbackResponse(
   mediaType: MediaType | undefined,
   enabledNotice?: string,
   disabledReason?: string,
+  errorStatus?: number,
 ): MetadataSearchResponse {
-  if (!SettingsService.isSimulatedMatchesEnabled()) {
+  if (!SettingsService.isDemoMode()) {
     return {
       source,
       mode: 'fallback',
       notice: disabledReason
         ? `${disabledReason} ${DISABLED_FALLBACK_NOTICE}`
-        : 'Simulated/fallback matches are disabled. Enable them in Settings to browse fallback results.',
+        : DISABLED_FALLBACK_NOTICE,
       candidates: [],
+      ...(errorStatus !== undefined ? { errorStatus } : {}),
     };
   }
   return {
@@ -63,6 +74,7 @@ function fallbackResponse(
     mode: 'fallback',
     notice: enabledNotice,
     candidates: searchFallbackCatalog(MOCK_METADATA_CATALOG, query, mediaType),
+    ...(errorStatus !== undefined ? { errorStatus } : {}),
   };
 }
 
@@ -85,14 +97,20 @@ async function fetchLiveOrFallback<TPayload>(
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'network error';
+    const errorStatus = err instanceof HttpStatusError ? err.status : undefined;
     return fallbackResponse(
       source,
       query,
       mediaType,
       `${source} lookup failed (${reason}). Showing fallback results.`,
       `${source} lookup failed (${reason}).`,
+      errorStatus,
     );
   }
+}
+
+export interface MetadataSearchOptions {
+  year?: number;
 }
 
 /**
@@ -107,6 +125,7 @@ export const MetadataSourceService = {
   async searchWithStatus(
     query: string,
     mediaType?: MediaType,
+    options?: MetadataSearchOptions,
   ): Promise<MetadataSearchResponse> {
     const clean = query.trim();
 
@@ -160,8 +179,24 @@ export const MetadataSourceService = {
       }
 
       const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
-      const url = `${TMDB_BASE_URL}/${endpoint}?api_key=${encodeURIComponent(tmdbKey)}&query=${encodeURIComponent(clean)}`;
-      return fetchLiveOrFallback<TmdbSearchPayload>(source, url, clean, mediaType, (payload) =>
+      const baseUrl = `${TMDB_BASE_URL}/${endpoint}?api_key=${encodeURIComponent(tmdbKey)}&query=${encodeURIComponent(clean)}`;
+      const year = options?.year;
+      if (year !== undefined && Number.isFinite(year)) {
+        const yearParam = mediaType === 'movie' ? 'year' : 'first_air_date_year';
+        const yearUrl = `${baseUrl}&${yearParam}=${encodeURIComponent(String(Math.trunc(year)))}`;
+        const yearResponse = await fetchLiveOrFallback<TmdbSearchPayload>(
+          source,
+          yearUrl,
+          clean,
+          mediaType,
+          (payload) => mapTmdbResults(payload, clean, mediaType),
+        );
+        if (yearResponse.mode !== 'live' || yearResponse.candidates.length > 0) {
+          return yearResponse;
+        }
+      }
+
+      return fetchLiveOrFallback<TmdbSearchPayload>(source, baseUrl, clean, mediaType, (payload) =>
         mapTmdbResults(payload, clean, mediaType),
       );
     }

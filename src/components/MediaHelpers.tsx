@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   BookMarked,
   BookOpen,
@@ -38,6 +39,8 @@ export function PosterArt({
   mediaType,
   caption,
   matchStatus,
+  imageUrl,
+  alt,
   size = 'card',
 }: {
   gradient: string;
@@ -46,9 +49,17 @@ export function PosterArt({
   mediaType: MediaType;
   caption?: string;
   matchStatus?: Title['match']['status'];
+  imageUrl?: string;
+  alt?: string;
   size?: 'card' | 'detail' | 'mini';
 }) {
   const isSquare = mediaType === 'music';
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(imageUrl && failedUrl !== imageUrl);
+
+  useEffect(() => {
+    setFailedUrl(null);
+  }, [imageUrl]);
 
   if (size === 'mini') {
     return (
@@ -56,7 +67,17 @@ export function PosterArt({
         className={`mini-cover ${isSquare ? 'square' : ''}`}
         style={{ background: gradient, color: accent }}
       >
-        {monogram.slice(0, 3)}
+        {showImage ? (
+          <img
+            src={imageUrl}
+            alt={alt ?? ''}
+            loading="lazy"
+            className="poster-img"
+            onError={() => setFailedUrl(imageUrl ?? null)}
+          />
+        ) : (
+          monogram.slice(0, 3)
+        )}
       </div>
     );
   }
@@ -67,14 +88,26 @@ export function PosterArt({
         className={`detail-poster ${isSquare ? 'square' : ''}`}
         style={{ background: gradient }}
       >
-        <div className="poster-glow" />
-        <div
-          className="poster-monogram"
-          style={{ color: accent, fontSize: isSquare ? 34 : 40 }}
-        >
-          {monogram}
-        </div>
-        {caption && <div className="poster-caption">{caption}</div>}
+        {showImage ? (
+          <img
+            src={imageUrl}
+            alt={alt ?? ''}
+            loading="lazy"
+            className="poster-img"
+            onError={() => setFailedUrl(imageUrl ?? null)}
+          />
+        ) : (
+          <>
+            <div className="poster-glow" />
+            <div
+              className="poster-monogram"
+              style={{ color: accent, fontSize: isSquare ? 34 : 40 }}
+            >
+              {monogram}
+            </div>
+            {caption && <div className="poster-caption">{caption}</div>}
+          </>
+        )}
       </div>
     );
   }
@@ -84,7 +117,17 @@ export function PosterArt({
       className={`poster-frame ${isSquare ? 'square' : ''}`}
       style={{ background: gradient }}
     >
-      <div className="poster-glow" />
+      {showImage ? (
+        <img
+          src={imageUrl}
+          alt={alt ?? ''}
+          loading="lazy"
+          className="poster-img"
+          onError={() => setFailedUrl(imageUrl ?? null)}
+        />
+      ) : (
+        <div className="poster-glow" />
+      )}
       <div className="poster-top">
         <span className="poster-type-chip">
           {mediaType === 'music' ? 'Album' : mediaType === 'comic' ? 'Comic' : mediaType}
@@ -96,10 +139,14 @@ export function PosterArt({
           />
         )}
       </div>
-      <div className="poster-monogram" style={{ color: accent }}>
-        {monogram}
-      </div>
-      {caption && <div className="poster-caption">{caption}</div>}
+      {!showImage && (
+        <>
+          <div className="poster-monogram" style={{ color: accent }}>
+            {monogram}
+          </div>
+          {caption && <div className="poster-caption">{caption}</div>}
+        </>
+      )}
     </div>
   );
 }

@@ -208,6 +208,8 @@ export function DashboardView({
                       accent={title.coverAccent}
                       monogram={title.coverMonogram}
                       mediaType={title.mediaType}
+                      imageUrl={title.coverImageUrl}
+                      alt={title.title}
                       size="mini"
                     />
                     <div style={{ minWidth: 0 }}>
@@ -265,6 +267,8 @@ export function DashboardView({
                   mediaType={title.mediaType}
                   caption={getTitlePrimaryCreator(title)}
                   matchStatus={title.match.status}
+                  imageUrl={title.coverImageUrl}
+                  alt={title.title}
                 />
                 <div className="card-meta">
                   <div className="card-title">{title.title}</div>

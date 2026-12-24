@@ -17,16 +17,12 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
   const [tmdbApiKey, setTmdbApiKey] = useState(initial.tmdbApiKey);
   const [comicVineApiKey, setComicVineApiKey] = useState(initial.comicVineApiKey);
   const [googleClientId, setGoogleClientId] = useState(initial.googleClientId);
-  const [simulatedMatchesEnabled, setSimulatedMatchesEnabled] = useState(() =>
-    SettingsService.isSimulatedMatchesEnabled(),
-  );
   const [showTmdbKey, setShowTmdbKey] = useState(false);
   const [showComicVineKey, setShowComicVineKey] = useState(false);
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
     SettingsService.saveSettings({ tmdbApiKey, comicVineApiKey, googleClientId });
-    SettingsService.setSimulatedMatchesEnabled(simulatedMatchesEnabled);
     onNotify('Saved browser-local settings');
     onClose();
   };
@@ -183,28 +179,9 @@ export function SettingsModal({ onClose, onNotify, onStartFresh }: Props) {
             </div>
 
             <div className="settings-divider">
-              <label className="checkbox-row" htmlFor="settings-simulated-matches">
-                <input
-                  id="settings-simulated-matches"
-                  type="checkbox"
-                  checked={simulatedMatchesEnabled}
-                  onChange={(event) => setSimulatedMatchesEnabled(event.target.checked)}
-                />
-                <span className="checkbox-row-label">
-                  <span className="checkbox-row-title">
-                    Simulated &amp; fallback Metadata Source matches
-                  </span>
-                  <small className="field-hint">
-                    When disabled, unconfigured, unsupported (such as IGDB), or failing Metadata
-                    Source lookups return no fallback candidates, and imports leave new Titles
-                    unmatched. Changing this does not clear your collection.
-                  </small>
-                </span>
-              </label>
-
               <div className="settings-action-row">
                 <span className="field-hint">
-                  Clear all Titles, Lists, and Shelves and turn off simulated/fallback matches.
+                  Clear all Titles, Lists, and Shelves and leave demo mode.
                 </span>
                 <button type="button" className="btn btn-danger btn-sm" onClick={onStartFresh}>
                   <Trash2 size={14} />

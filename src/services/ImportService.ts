@@ -15,7 +15,28 @@ import { MOCK_METADATA_CATALOG } from '../data/seed';
 import { findBestMatch } from '../domain/metadata';
 import { assembleTitle, expandAllSeasonsHoldings } from '../domain/title';
 import { generateId } from './id';
+import { MetadataSourceService } from './MetadataSourceService';
 import { SettingsService } from './SettingsService';
+
+const TMDB_IMPORT_MATCH_THRESHOLD = 0.7;
+const TMDB_IMPORT_CONCURRENCY = 4;
+
+export interface TmdbImportMatchResult {
+  completed: number;
+  total: number;
+  authErrorNotice?: string;
+}
+
+export interface TmdbImportMatchOptions {
+  signal?: AbortSignal;
+  concurrency?: number;
+  onGroupResult?: (update: {
+    rowIds: string[];
+    candidate?: ImportDraftRow['autoMatchCandidate'];
+    completed: number;
+    total: number;
+  }) => void;
+}
 
 export interface ImportCommitResult {
   titles: Title[];
@@ -262,7 +283,7 @@ function attachDuplicateDetection(
   rows: Omit<ImportDraftRow, 'existingTitleId' | 'existingTitleName' | 'resolution' | 'autoMatchCandidate'>[],
   existingTitles: Title[],
 ): ImportDraftRow[] {
-  const allowFallbackMatches = SettingsService.isSimulatedMatchesEnabled();
+  const allowFallbackMatches = SettingsService.isDemoMode();
   return rows.map((row) => {
     const rowKey = normalizeTitleKey(row.title);
     const existing = existingTitles.find(
@@ -734,6 +755,9 @@ export const ImportService = {
   },
 
   loadSamplePreset(sourceKind: ImportSourceKind, existingTitles: Title[]): ImportDraftRow[] {
+    if (!SettingsService.isDemoMode()) {
+      return [];
+    }
     const rows = IMPORT_SAMPLE_PRESETS[sourceKind].map((row) => ({
       ...row,
       ownedSeasons: row.ownedSeasons ? [...row.ownedSeasons] : undefined,
@@ -742,6 +766,95 @@ export const ImportService = {
       id: generateId('imp'),
     }));
     return attachDuplicateDetection(rows, existingTitles);
+  },
+
+  async matchImportedRowsWithTmdb(
+    rows: ImportDraftRow[],
+    options: TmdbImportMatchOptions = {},
+  ): Promise<TmdbImportMatchResult> {
+    if (!SettingsService.getTmdbApiKey()) {
+      return { completed: 0, total: 0 };
+    }
+
+    const groups = new Map<
+      string,
+      { mediaType: 'movie' | 'tv'; title: string; year?: number; rowIds: string[] }
+    >();
+
+    for (const row of rows) {
+      if ((row.mediaType !== 'movie' && row.mediaType !== 'tv') || row.existingTitleId) {
+        continue;
+      }
+      const key = `${row.mediaType}::${normalizeTitleKey(row.title)}::${row.year ?? ''}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          mediaType: row.mediaType,
+          title: row.title,
+          year: row.year,
+          rowIds: [],
+        };
+        groups.set(key, group);
+      }
+      group.rowIds.push(row.id);
+    }
+
+    const groupList = Array.from(groups.values());
+    const total = groupList.length;
+    if (total === 0) {
+      return { completed: 0, total: 0 };
+    }
+
+    const concurrency = Math.max(1, options.concurrency ?? TMDB_IMPORT_CONCURRENCY);
+    let nextIndex = 0;
+    let completed = 0;
+    let authErrorNotice: string | undefined;
+
+    const runWorker = async () => {
+      while (!options.signal?.aborted && !authErrorNotice) {
+        const index = nextIndex++;
+        if (index >= total) break;
+        const group = groupList[index];
+
+        const response = await MetadataSourceService.searchWithStatus(
+          group.title,
+          group.mediaType,
+          group.year !== undefined ? { year: group.year } : undefined,
+        );
+
+        if (options.signal?.aborted) break;
+
+        if (response.errorStatus === 401 || response.errorStatus === 403) {
+          authErrorNotice =
+            response.notice ??
+            `TMDB API key was rejected (HTTP ${response.errorStatus}). Check your key in Settings.`;
+          break;
+        }
+
+        const candidate =
+          response.mode === 'live'
+            ? response.candidates.find((c) => c.confidence >= TMDB_IMPORT_MATCH_THRESHOLD)
+            : undefined;
+
+        completed++;
+        options.onGroupResult?.({
+          rowIds: group.rowIds,
+          candidate,
+          completed,
+          total,
+        });
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, total) }, () => runWorker()),
+    );
+
+    return {
+      completed,
+      total,
+      ...(authErrorNotice ? { authErrorNotice } : {}),
+    };
   },
 
   commitImport(

@@ -286,6 +286,8 @@ export function CollectionView({
                   mediaType={title.mediaType}
                   caption={getTitlePrimaryCreator(title)}
                   matchStatus={title.match.status}
+                  imageUrl={title.coverImageUrl}
+                  alt={title.title}
                 />
                 <div className="card-meta">
                   <div className="card-title">{title.title}</div>
@@ -368,6 +370,8 @@ export function CollectionView({
                           accent={title.coverAccent}
                           monogram={title.coverMonogram}
                           mediaType={title.mediaType}
+                          imageUrl={title.coverImageUrl}
+                          alt={title.title}
                           size="mini"
                         />
                         <div style={{ fontWeight: 600 }}>{title.title}</div>

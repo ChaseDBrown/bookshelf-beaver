@@ -17,6 +17,7 @@ export interface MetadataSearchResponse {
   mode: MetadataSearchMode;
   notice?: string;
   candidates: MetadataCandidate[];
+  errorStatus?: number;
 }
 
 export function parseYear(value?: string | number | null): number | undefined {
@@ -191,6 +192,8 @@ function finalizeConfidence(
   };
 }
 
+const TMDB_POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w342';
+
 export interface TmdbSearchPayload {
   results?: Array<{
     id: number;
@@ -202,6 +205,7 @@ export interface TmdbSearchPayload {
     first_air_date?: string;
     overview?: string;
     vote_average?: number;
+    poster_path?: string | null;
   }>;
 }
 
@@ -233,6 +237,10 @@ export function mapTmdbResults(
         mediaType === 'movie'
           ? `TMDB Movie${year ? ` · ${year}` : ''}`
           : `TMDB TV Series${year ? ` · ${year}` : ''}`;
+      const posterPath = item.poster_path?.trim();
+      const coverImageUrl = posterPath
+        ? `${TMDB_POSTER_BASE_URL}${posterPath.startsWith('/') ? posterPath : `/${posterPath}`}`
+        : undefined;
 
       const base: MetadataCandidate = {
         externalId: `tmdb-${mediaType}-${item.id}`,
@@ -244,6 +252,7 @@ export function mapTmdbResults(
         subtitle,
         ...style,
         coverMonogram: buildMonogram(title),
+        ...(coverImageUrl ? { coverImageUrl } : {}),
         metadata: buildDefaultMetadata(mediaType, {
           rating,
           synopsis: item.overview?.trim() ?? '',

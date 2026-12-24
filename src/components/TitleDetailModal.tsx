@@ -408,6 +408,8 @@ export function TitleDetailModal({
                             accent={cand.coverAccent}
                             monogram={cand.coverMonogram}
                             mediaType={cand.mediaType}
+                            imageUrl={cand.coverImageUrl}
+                            alt={cand.title}
                             size="mini"
                           />
                           <div style={{ minWidth: 0 }}>
@@ -446,6 +448,8 @@ export function TitleDetailModal({
               monogram={title.coverMonogram}
               mediaType={title.mediaType}
               caption={getTitlePrimaryCreator(title)}
+              imageUrl={title.coverImageUrl}
+              alt={title.title}
               size="detail"
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>

@@ -221,6 +221,7 @@ export function assembleTitle(input: AssembleTitleInput): Title {
     coverGradient: candidate?.coverGradient ?? defaultStyle.coverGradient,
     coverAccent: candidate?.coverAccent ?? defaultStyle.coverAccent,
     coverMonogram: candidate?.coverMonogram ?? buildMonogram(title),
+    coverImageUrl: candidate?.coverImageUrl,
     match: buildMatchInfo(candidate, {
       now,
       confidenceThreshold: input.confidenceThreshold,
@@ -259,6 +260,7 @@ export function applyCandidateToTitle(
     coverGradient: candidate.coverGradient,
     coverAccent: candidate.coverAccent,
     coverMonogram: candidate.coverMonogram,
+    coverImageUrl: candidate.coverImageUrl,
     metadata: candidate.metadata,
     holdings,
     match: buildMatchInfo(candidate, { now }),
