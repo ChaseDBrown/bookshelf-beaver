@@ -143,6 +143,29 @@ for (const line of envExample.split(/\r?\n/)) {
   }
 }
 
+// 5. Flag undefined static className="..." tokens in src/ against src/styles/*.css
+const stylesDir = path.join(ROOT, 'src', 'styles');
+const definedClasses = new Set();
+for (const entry of readdirSync(stylesDir, { withFileTypes: true })) {
+  if (!entry.isFile() || !entry.name.endsWith('.css')) continue;
+  const css = readFileSync(path.join(stylesDir, entry.name), 'utf8');
+  for (const match of css.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
+    definedClasses.add(match[1]);
+  }
+}
+for (const file of srcFiles) {
+  const content = readFileSync(path.join(ROOT, file), 'utf8');
+  for (const match of content.matchAll(/className="([^"]+)"/g)) {
+    for (const className of match[1].split(/\s+/)) {
+      if (className && !definedClasses.has(className)) {
+        errors.push(
+          `Undefined CSS class "${className}" in ${file}. Define it in src/styles/ or use an existing class.`,
+        );
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error('Boundary checks failed:\n');
   for (const err of errors) {

@@ -37,19 +37,19 @@ export function RestorePreviewPanel({ label, preview, restoring, onCancel, onCon
           fontSize: 12.5,
         }}
       >
-        <div className="detail-card" style={{ padding: 8, textAlign: 'center' }}>
+        <div className="panel" style={{ padding: 8, textAlign: 'center' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{preview.counts.titles}</div>
           <div style={{ color: 'var(--text-muted)' }}>Titles</div>
         </div>
-        <div className="detail-card" style={{ padding: 8, textAlign: 'center' }}>
+        <div className="panel" style={{ padding: 8, textAlign: 'center' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{preview.counts.holdings}</div>
           <div style={{ color: 'var(--text-muted)' }}>Holdings</div>
         </div>
-        <div className="detail-card" style={{ padding: 8, textAlign: 'center' }}>
+        <div className="panel" style={{ padding: 8, textAlign: 'center' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{preview.counts.lists}</div>
           <div style={{ color: 'var(--text-muted)' }}>Lists</div>
         </div>
-        <div className="detail-card" style={{ padding: 8, textAlign: 'center' }}>
+        <div className="panel" style={{ padding: 8, textAlign: 'center' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{preview.counts.shelves}</div>
           <div style={{ color: 'var(--text-muted)' }}>Shelves</div>
         </div>

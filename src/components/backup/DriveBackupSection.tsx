@@ -242,7 +242,7 @@ export function DriveBackupSection({
   };
 
   return (
-    <section className="detail-card" style={{ padding: 14, display: 'grid', gap: 12 }}>
+    <section className="panel" style={{ padding: 14, display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
           <Cloud size={16} />

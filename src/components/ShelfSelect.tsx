@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { sortNamesAlphabetically } from '../domain/collectionQueries';
 
 export function ShelfSelect({
   value,
@@ -18,6 +19,7 @@ export function ShelfSelect({
 }) {
   const [editing, setEditing] = useState(false);
   const [newOption, setNewOption] = useState('');
+  const sortedOptions = sortNamesAlphabetically(options);
 
   const handleAdd = () => {
     const trimmed = newOption.trim();
@@ -51,7 +53,7 @@ export function ShelfSelect({
           }}
         >
           <option value="">No shelf</option>
-          {options.map((opt) => (
+          {sortedOptions.map((opt) => (
             <option key={opt} value={opt}>
               {opt}
             </option>
@@ -115,7 +117,7 @@ export function ShelfSelect({
             </button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-            {options.map((opt) => (
+            {sortedOptions.map((opt) => (
               <span
                 key={opt}
                 className="badge badge-neutral"

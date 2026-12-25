@@ -66,7 +66,7 @@ test('searches Video Games by platform and filters by ownership and match status
   await page.getByRole('button', { name: 'Clear filters' }).click();
 
   const ownership = page.getByRole('group', { name: 'Ownership filter' });
-  await ownership.getByRole('button', { name: 'Physical' }).click();
+  await ownership.getByRole('button', { name: 'Physical Only' }).click();
   await expect(
     page.getByRole('row', { name: /The Legend of Zelda: Tears of the Kingdom/ }),
   ).toBeVisible();
@@ -607,4 +607,16 @@ test('displays import source row and review reasons for Needs Review items and c
   await detailDialog.getByRole('button', { name: 'Confirm Match' }).click();
   await expect(reviewBanner).toHaveCount(0);
   await expect(detailDialog.getByText(/Matched/)).toBeVisible();
+});
+
+test('renders Backup & Restore modal with an opaque background', async ({ page }) => {
+  await page.getByRole('complementary').getByRole('button', { name: 'Backup & Restore' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Backup & Restore' });
+  await expect(dialog).toBeVisible();
+
+  const backgroundColor = await dialog.evaluate(
+    (el) => window.getComputedStyle(el).backgroundColor,
+  );
+  expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(backgroundColor).not.toBe('transparent');
 });
