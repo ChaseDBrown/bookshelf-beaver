@@ -81,7 +81,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
             <h2 id={titleId} style={{ fontSize: 18, fontWeight: 650 }}>
               Backup &amp; Restore
             </h2>
-            <p className="detail-subtitle" style={{ marginTop: 2 }}>
+            <p className="page-subtitle" style={{ marginTop: 2, fontSize: 13 }}>
               Save or restore a versioned JSON Backup of your Titles, Holdings, Lists, and Shelves.
             </p>
           </div>

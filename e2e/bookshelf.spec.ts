@@ -608,3 +608,15 @@ test('displays import source row and review reasons for Needs Review items and c
   await expect(reviewBanner).toHaveCount(0);
   await expect(detailDialog.getByText(/Matched/)).toBeVisible();
 });
+
+test('renders Backup & Restore modal with an opaque background', async ({ page }) => {
+  await page.getByRole('complementary').getByRole('button', { name: 'Backup & Restore' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Backup & Restore' });
+  await expect(dialog).toBeVisible();
+
+  const backgroundColor = await dialog.evaluate(
+    (el) => window.getComputedStyle(el).backgroundColor,
+  );
+  expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  expect(backgroundColor).not.toBe('transparent');
+});
