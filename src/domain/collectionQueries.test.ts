@@ -348,6 +348,18 @@ describe('collectionQueries', () => {
       ).toEqual(['t-the', 't-bare']);
     });
 
+    it('sorts inverted trailing articles alongside leading articles', () => {
+      const inverted: Title = { ...movie, id: 'inv-matrix', title: 'Matrix, The' };
+      const arrival: Title = { ...movie, id: 'inv-arrival', title: 'Arrival' };
+      const zodiac: Title = { ...movie, id: 'inv-zodiac', title: 'Zodiac' };
+
+      expect(
+        sortTitles([zodiac, inverted, arrival], { field: 'title', direction: 'asc' }).map(
+          (t) => t.id,
+        ),
+      ).toEqual(['inv-arrival', 'inv-matrix', 'inv-zodiac']);
+    });
+
     it('sorts by year with missing years always at the end regardless of direction', () => {
       const noYearB: Title = { ...movie, id: 'ny-b', title: 'Zodiac', year: undefined };
       const noYearA: Title = { ...movie, id: 'ny-a', title: 'Alpha', year: undefined };

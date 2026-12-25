@@ -1,3 +1,4 @@
+import { normalizeInvertedArticle } from './metadata';
 import {
   MEDIA_TYPE_META,
   getOwnershipSummary,
@@ -145,7 +146,7 @@ export function filterTitles(titles: Title[], filters: CollectionFilterOptions):
 }
 
 function normalizeTitleForSort(title: string): string {
-  return title.trim().replace(/^(?:the|an?)\s+/i, '');
+  return normalizeInvertedArticle(title).replace(/^(?:the|an?)\s+/i, '');
 }
 
 const MATCH_STATUS_ORDER: Record<MatchStatus, number> = {
