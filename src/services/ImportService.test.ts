@@ -403,6 +403,46 @@ describe('ImportService', () => {
       expect(movieRows[0].resolution).toBe('create_new');
       expect(movieRows[0].existingTitleId).toBeUndefined();
     });
+
+    it('normalizes inverted articles in draft rows while keeping "&"/"and" and spaced dashes as written, and deduplicates across all equivalences', () => {
+      const existing = [
+        ...SEED_TITLES,
+        {
+          ...SEED_TITLES[0],
+          id: 'title-fast-and-furious',
+          mediaType: 'movie' as const,
+          title: 'Fast & Furious',
+        },
+        {
+          ...SEED_TITLES[0],
+          id: 'title-matrix',
+          mediaType: 'movie' as const,
+          title: 'The Matrix',
+        },
+      ];
+
+      const csv = [
+        'title,format',
+        '"Matrix, The",Blu-ray',
+        '"Fast and Furious",4K',
+        '"Lord of the Rings, The - Two Towers",Blu-ray',
+        '"Good & Evil",DVD',
+      ].join('\n');
+
+      const rows = ImportService.parseCsvText('movies_csv', csv, existing);
+      expect(rows.map((r) => r.title)).toEqual([
+        'The Matrix',
+        'Fast and Furious',
+        'The Lord of the Rings - Two Towers',
+        'Good & Evil',
+      ]);
+
+      expect(rows[0].resolution).toBe('attach_holding');
+      expect(rows[0].existingTitleId).toBe('title-matrix');
+
+      expect(rows[1].resolution).toBe('attach_holding');
+      expect(rows[1].existingTitleId).toBe('title-fast-and-furious');
+    });
   });
 
   describe('loadSamplePreset', () => {

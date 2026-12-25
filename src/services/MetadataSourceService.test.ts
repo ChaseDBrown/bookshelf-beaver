@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
-import { evaluateAutoMatch, findBestMatch, normalizeForMatch } from '../domain/metadata';
+import {
+  buildSearchQueryVariants,
+  evaluateAutoMatch,
+  findBestMatch,
+  normalizeForMatch,
+  normalizeInvertedArticle,
+} from '../domain/metadata';
 import type { MediaType } from '../domain/types';
 import { MetadataSourceService } from './MetadataSourceService';
 import { SettingsService } from './SettingsService';
@@ -486,6 +492,124 @@ describe('MetadataSourceService (direct browser lookups)', () => {
         { year: 2016 },
       );
       expect(result.reviewReasons).toEqual([]);
+    });
+
+    it('normalizeInvertedArticle moves trailing English articles to the front and preserves casing', () => {
+      expect(normalizeInvertedArticle('Matrix, The')).toBe('The Matrix');
+      expect(normalizeInvertedArticle('matrix, the')).toBe('the matrix');
+      expect(normalizeInvertedArticle('Lord of the Rings, The: The Two Towers')).toBe(
+        'The Lord of the Rings: The Two Towers',
+      );
+      expect(normalizeInvertedArticle('Thing, The (1982)')).toBe('The Thing (1982)');
+      expect(normalizeInvertedArticle('Matrix, The - Special Edition')).toBe(
+        'The Matrix - Special Edition',
+      );
+      expect(normalizeInvertedArticle('Good, the Bad and the Ugly, The')).toBe(
+        'The Good, the Bad and the Ugly',
+      );
+      expect(normalizeInvertedArticle('Day in the Life, A')).toBe('A Day in the Life');
+      expect(normalizeInvertedArticle('American Werewolf, An')).toBe('An American Werewolf');
+      expect(normalizeInvertedArticle('Planes, Trains and Automobiles')).toBe(
+        'Planes, Trains and Automobiles',
+      );
+      expect(normalizeInvertedArticle('Foo, The: Bar, A')).toBe('The Foo: Bar, A');
+      expect(normalizeInvertedArticle('Foo, A Bar')).toBe('Foo, A Bar');
+    });
+
+    it('normalizeForMatch equates "&"/"and", spaced dashes/colons, and inverted articles', () => {
+      expect(normalizeForMatch('Matrix, The')).toBe('matrix');
+      expect(normalizeForMatch('The Matrix')).toBe('matrix');
+      expect(normalizeForMatch('Fast & Furious')).toBe(normalizeForMatch('Fast and Furious'));
+      expect(normalizeForMatch('Star Wars - A New Hope')).toBe(
+        normalizeForMatch('Star Wars: A New Hope'),
+      );
+      expect(normalizeForMatch('Star Wars – A New Hope')).toBe(
+        normalizeForMatch('Star Wars: A New Hope'),
+      );
+      expect(normalizeForMatch('Spider-Man')).toBe('spider man');
+    });
+
+    it('buildSearchQueryVariants normalizes inverted articles and caps alternates at 2', () => {
+      expect(buildSearchQueryVariants('Matrix, The')).toEqual(['The Matrix']);
+      expect(buildSearchQueryVariants('Fast & Furious')).toEqual([
+        'Fast & Furious',
+        'Fast and Furious',
+      ]);
+      expect(buildSearchQueryVariants('Fast and Furious')).toEqual([
+        'Fast and Furious',
+        'Fast & Furious',
+      ]);
+      expect(buildSearchQueryVariants('Star Wars - A New Hope')).toEqual([
+        'Star Wars - A New Hope',
+        'Star Wars: A New Hope',
+      ]);
+      expect(buildSearchQueryVariants('Spider-Man')).toEqual(['Spider-Man']);
+      expect(buildSearchQueryVariants('Good & Evil - The Beginning')).toEqual([
+        'Good & Evil - The Beginning',
+        'Good and Evil - The Beginning',
+        'Good & Evil: The Beginning',
+      ]);
+    });
+
+    it('searchWithStatus rewrites inverted articles and retries "&"/"and" and spaced-dash variants when needed', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'test-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const requestedQueries: string[] = [];
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        const q = url.searchParams.get('query') ?? '';
+        requestedQueries.push(q);
+
+        if (q === 'The Matrix') {
+          return new Response(
+            JSON.stringify({
+              results: [{ id: 603, title: 'The Matrix', release_date: '1999-03-31', vote_average: 8.2 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (q === 'Fast and Furious') {
+          return new Response(
+            JSON.stringify({
+              results: [
+                { id: 1, title: 'Fast & Furious', release_date: '2009-04-02', vote_average: 6.7 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        if (q === 'Star Wars: A New Hope') {
+          return new Response(
+            JSON.stringify({
+              results: [
+                { id: 11, title: 'Star Wars: A New Hope', release_date: '1977-05-25', vote_average: 8.2 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const matrixRes = await MetadataSourceService.searchWithStatus('Matrix, The', 'movie');
+      expect(matrixRes.candidates[0]?.title).toBe('The Matrix');
+      expect(requestedQueries).toEqual(['The Matrix']);
+
+      requestedQueries.length = 0;
+      const fastRes = await MetadataSourceService.searchWithStatus('Fast & Furious', 'movie');
+      expect(fastRes.candidates[0]?.title).toBe('Fast & Furious');
+      expect(requestedQueries).toEqual(['Fast & Furious', 'Fast and Furious']);
+
+      requestedQueries.length = 0;
+      const swRes = await MetadataSourceService.searchWithStatus('Star Wars - A New Hope', 'movie');
+      expect(swRes.candidates[0]?.title).toBe('Star Wars: A New Hope');
+      expect(requestedQueries).toEqual(['Star Wars - A New Hope', 'Star Wars: A New Hope']);
     });
 
     it('evaluateAutoMatch flags year mismatch (> 1 year), substring matches, and unresolved close ties', () => {
