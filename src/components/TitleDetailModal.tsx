@@ -27,7 +27,7 @@ import {
   type Title,
 } from '../domain/types';
 import { CollectionService } from '../services/CollectionService';
-import { getTitlePrimaryCreator } from '../domain/collectionQueries';
+import { getTitlePrimaryCreator, sortListsAlphabetically } from '../domain/collectionQueries';
 import { GamePlatformSelect } from './GamePlatformSelect';
 import { MatchReviewBanner } from './MatchReviewBanner';
 import { MediaTypeIcon, PosterArt } from './MediaHelpers';
@@ -1195,7 +1195,7 @@ export function TitleDetailModal({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <h3 className="panel-title">Lists</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {lists.map((list) => {
+              {sortListsAlphabetically(lists).map((list) => {
                 const active = title.listIds.includes(list.id);
                 return (
                   <button

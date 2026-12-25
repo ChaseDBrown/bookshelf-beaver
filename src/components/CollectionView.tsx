@@ -149,8 +149,8 @@ export function CollectionView({
             {(
               [
                 ['all', 'All'],
-                ['physical', 'Physical'],
-                ['digital', 'Digital'],
+                ['physical', 'Physical Only'],
+                ['digital', 'Digital Only'],
                 ['both', 'Both'],
               ] as [OwnershipFilter, string][]
             ).map(([value, label]) => (

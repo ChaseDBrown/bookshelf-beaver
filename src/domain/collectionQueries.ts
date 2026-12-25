@@ -2,10 +2,23 @@ import { normalizeInvertedArticle } from './metadata';
 import {
   MEDIA_TYPE_META,
   getOwnershipSummary,
+  type List,
   type MatchStatus,
   type MediaType,
   type Title,
 } from './types';
+
+function compareNamesAlphabetically(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+}
+
+export function sortNamesAlphabetically(names: string[]): string[] {
+  return [...names].sort(compareNamesAlphabetically);
+}
+
+export function sortListsAlphabetically(lists: List[]): List[] {
+  return [...lists].sort((a, b) => compareNamesAlphabetically(a.name, b.name));
+}
 
 export type ActiveNav =
   | { kind: 'home' }

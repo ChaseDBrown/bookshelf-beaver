@@ -5,9 +5,11 @@ import {
   getTitlePrimaryCreator,
   isSameNav,
   scopeTitlesByNav,
+  sortListsAlphabetically,
+  sortNamesAlphabetically,
   sortTitles,
 } from './collectionQueries';
-import type { Title } from './types';
+import type { List, Title } from './types';
 
 const movie: Title = {
   id: 'm1',
@@ -433,6 +435,40 @@ describe('collectionQueries', () => {
       expect(
         isSameNav({ kind: 'shelf', shelfName: 'A' }, { kind: 'shelf', shelfName: 'B' }),
       ).toBe(false);
+    });
+  });
+
+  describe('sortNamesAlphabetically', () => {
+    it('sorts case-insensitively with natural numeric order and keeps leading articles', () => {
+      const input = ['Shelf 10', 'the Attic', 'Shelf 2', 'bedroom', 'Alpha'];
+      expect(sortNamesAlphabetically(input)).toEqual([
+        'Alpha',
+        'bedroom',
+        'Shelf 2',
+        'Shelf 10',
+        'the Attic',
+      ]);
+      // Does not mutate input
+      expect(input[0]).toBe('Shelf 10');
+    });
+  });
+
+  describe('sortListsAlphabetically', () => {
+    it('sorts lists by name case-insensitively with natural numeric order', () => {
+      const input: List[] = [
+        { id: '1', name: 'Watchlist 10', color: '#000' },
+        { id: '2', name: 'the Classics', color: '#000' },
+        { id: '3', name: 'Favorites', color: '#000' },
+        { id: '4', name: 'Watchlist 2', color: '#000' },
+      ];
+      expect(sortListsAlphabetically(input).map((l) => l.name)).toEqual([
+        'Favorites',
+        'the Classics',
+        'Watchlist 2',
+        'Watchlist 10',
+      ]);
+      // Does not mutate input
+      expect(input[0].id).toBe('1');
     });
   });
 });

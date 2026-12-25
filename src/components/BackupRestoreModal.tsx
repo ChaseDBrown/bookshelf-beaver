@@ -69,7 +69,7 @@ export function BackupRestoreModal({ onClose, onRestored, onNotify }: Props) {
     <div className="modal-backdrop" {...backdropProps}>
       <div
         ref={dialogRef}
-        className="modal-panel"
+        className="modal-card"
         style={{ maxWidth: 680 }}
         role="dialog"
         aria-modal="true"

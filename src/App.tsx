@@ -23,6 +23,8 @@ import {
   filterTitles,
   isSameNav,
   scopeTitlesByNav,
+  sortListsAlphabetically,
+  sortNamesAlphabetically,
   sortTitles,
   type ActiveNav,
   type MatchFilter,
@@ -249,6 +251,9 @@ export function App() {
     }
   };
 
+  const sortedShelves = useMemo(() => sortNamesAlphabetically(shelves), [shelves]);
+  const sortedLists = useMemo(() => sortListsAlphabetically(lists), [lists]);
+
   const scopedTitles = useMemo(() => scopeTitlesByNav(titles, nav), [titles, nav]);
 
   const allPlatforms = useMemo(() => collectPlatformOptions(scopedTitles), [scopedTitles]);
@@ -424,7 +429,7 @@ export function App() {
             </div>
           )}
 
-          {shelves.map((shelf) => {
+          {sortedShelves.map((shelf) => {
             const count = titles.filter((t) =>
               t.holdings.some((h) => h.kind === 'physical' && h.shelf === shelf),
             ).length;
@@ -475,7 +480,7 @@ export function App() {
             </div>
           )}
 
-          {lists.map((list) => {
+          {sortedLists.map((list) => {
             const count = titles.filter((t) => t.listIds.includes(list.id)).length;
             const active = nav.kind === 'list' && nav.listId === list.id;
             return (

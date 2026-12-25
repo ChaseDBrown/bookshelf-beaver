@@ -66,7 +66,7 @@ test('searches Video Games by platform and filters by ownership and match status
   await page.getByRole('button', { name: 'Clear filters' }).click();
 
   const ownership = page.getByRole('group', { name: 'Ownership filter' });
-  await ownership.getByRole('button', { name: 'Physical' }).click();
+  await ownership.getByRole('button', { name: 'Physical Only' }).click();
   await expect(
     page.getByRole('row', { name: /The Legend of Zelda: Tears of the Kingdom/ }),
   ).toBeVisible();
