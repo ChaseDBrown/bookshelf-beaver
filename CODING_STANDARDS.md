@@ -5,6 +5,7 @@ Judgement-call standards for code review. Mechanical rules live in `scripts/chec
 ## Shared types and boundaries
 
 - Keep domain DTOs and pure helpers/mappers in `src/domain/`.
+- Reuse `normalizeInvertedArticle` and `normalizeForMatch` from `src/domain/metadata.ts` instead of defining local article or punctuation normalization regexes.
 - Keep `src/components/` talking to persistence and external APIs through `src/services/` boundaries.
 - Bookshelf Beaver is zero-backend; keep all runtime state and integrations client-side.
 

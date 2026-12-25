@@ -46,12 +46,70 @@ export function parseYear(value?: string | number | null): number | undefined {
   return undefined;
 }
 
+const INVERTED_ARTICLE_RE = /^([^:(]+),\s*(the|an?)(?=\s*$|\s*:|\s+[-–—]\s+|\s*\()/i;
+const SPACED_DASH_RE = /\s+[-–—]\s+/g;
+
+export function normalizeInvertedArticle(value: string): string {
+  const trimmed = value.trim();
+  const match = trimmed.match(INVERTED_ARTICLE_RE);
+  if (!match) return trimmed;
+  const [, main, article] = match;
+  const rest = trimmed.slice(match[0].length);
+  return `${article} ${main.trimEnd()}${rest}`;
+}
+
 export function normalizeForMatch(value: string): string {
-  return value
+  return normalizeInvertedArticle(value)
     .toLowerCase()
+    .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/^(the|a|an)\s+/, '');
+}
+
+function swapAmpersandAnd(value: string): string | undefined {
+  if (value.includes('&')) {
+    return value.replace(/\s*&\s*/g, ' and ').replace(/\s{2,}/g, ' ').trim();
+  }
+  if (/\band\b/i.test(value)) {
+    return value.replace(/\band\b/gi, '&').replace(/\s{2,}/g, ' ').trim();
+  }
+  return undefined;
+}
+
+function replaceSpacedDashWithColon(value: string): string | undefined {
+  if (!SPACED_DASH_RE.test(value)) return undefined;
+  SPACED_DASH_RE.lastIndex = 0;
+  return value.replace(SPACED_DASH_RE, ': ').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Returns the inverted-article-normalized primary query followed by up to
+ * `maxAlternates` alternate queries swapping `&` ↔ `and` and spaced dashes ↔ `: `.
+ */
+export function buildSearchQueryVariants(query: string, maxAlternates = 2): string[] {
+  const primary = normalizeInvertedArticle(query);
+  if (!primary) return [];
+
+  const variants: string[] = [primary];
+  const seen = new Set<string>([primary.toLowerCase()]);
+  const addVariant = (candidate?: string) => {
+    if (!candidate || variants.length - 1 >= maxAlternates) return;
+    const key = candidate.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    variants.push(candidate);
+  };
+
+  const ampSwapped = swapAmpersandAnd(primary);
+  const dashSwapped = replaceSpacedDashWithColon(primary);
+  addVariant(ampSwapped);
+  addVariant(dashSwapped);
+  if (ampSwapped && dashSwapped) {
+    addVariant(replaceSpacedDashWithColon(ampSwapped));
+  }
+
+  return variants;
 }
 
 export function scoreMatch(

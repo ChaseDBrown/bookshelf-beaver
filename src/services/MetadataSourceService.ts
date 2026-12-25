@@ -1,6 +1,8 @@
 import { MOCK_METADATA_CATALOG } from '../data/seed';
 import {
+  AUTO_MATCH_REVIEW_THRESHOLD,
   applyTmdbDetails,
+  buildSearchQueryVariants,
   collectWikidataLabelIds,
   extractWikidataLabelMap,
   isWikidataVideoGameEntity,
@@ -10,6 +12,7 @@ import {
   mapTmdbResults,
   mapWikidataGameResults,
   parseTmdbExternalId,
+  scoreMatch,
   searchFallbackCatalog,
   type ComicVineSearchPayload,
   type MetadataSearchResponse,
@@ -125,6 +128,152 @@ export interface MetadataSearchOptions {
   year?: number;
 }
 
+function getTopCandidateScore(query: string, candidates: MetadataCandidate[]): number {
+  if (candidates.length === 0) return -1;
+  return candidates.reduce((best, candidate) => Math.max(best, scoreMatch(query, candidate)), 0);
+}
+
+async function executeSearchOnce(
+  clean: string,
+  mediaType: MediaType,
+  options?: MetadataSearchOptions,
+): Promise<MetadataSearchResponse> {
+  const source = MEDIA_TYPE_META[mediaType].source;
+
+  if (mediaType === 'game') {
+    try {
+      const searchUrl = `${WIKIDATA_API_URL}?action=wbsearchentities&format=json&origin=*&language=en&type=item&limit=12&search=${encodeURIComponent(clean)}`;
+      const searchPayload = await fetchJsonWithTimeout<WikidataSearchPayload>(searchUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const candidateIds = (searchPayload.search ?? [])
+        .map((item) => item.id?.trim())
+        .filter((id): id is string => Boolean(id));
+
+      if (candidateIds.length === 0) {
+        return {
+          source,
+          mode: 'live',
+          candidates: [],
+        };
+      }
+
+      const entitiesUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels|descriptions|claims&languages=en&ids=${encodeURIComponent(candidateIds.join('|'))}`;
+      const entitiesPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(entitiesUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+
+      const gameEntities: WikidataEntity[] = candidateIds
+        .map((id) => entitiesPayload.entities?.[id])
+        .filter((entity): entity is WikidataEntity => Boolean(entity && isWikidataVideoGameEntity(entity)));
+
+      if (gameEntities.length === 0) {
+        return {
+          source,
+          mode: 'live',
+          candidates: [],
+        };
+      }
+
+      const labelIds = collectWikidataLabelIds(gameEntities);
+      let labelMap: Record<string, string> = {};
+      if (labelIds.length > 0) {
+        const labelsUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels&languages=en&ids=${encodeURIComponent(labelIds.join('|'))}`;
+        const labelsPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(labelsUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        labelMap = extractWikidataLabelMap(labelsPayload);
+      }
+
+      return {
+        source,
+        mode: 'live',
+        candidates: mapWikidataGameResults(gameEntities, labelMap, clean, options?.year),
+      };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'network error';
+      const errorStatus = err instanceof HttpStatusError ? err.status : undefined;
+      return fallbackResponse(
+        source,
+        clean,
+        mediaType,
+        `${source} lookup failed (${reason}). Showing fallback results.`,
+        `${source} lookup failed (${reason}).`,
+        errorStatus,
+      );
+    }
+  }
+
+  if (mediaType === 'comic') {
+    const comicVineKey = SettingsService.getComicVineApiKey();
+    if (!comicVineKey) {
+      return fallbackResponse(
+        source,
+        clean,
+        mediaType,
+        'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
+        'No Comic Vine API key configured. Add one in Settings for live lookups.',
+      );
+    }
+
+    const url = `${COMIC_VINE_BASE_URL}/search/?api_key=${encodeURIComponent(comicVineKey)}&format=json&resources=volume&query=${encodeURIComponent(clean)}&limit=8`;
+    return fetchLiveOrFallback<ComicVineSearchPayload>(source, url, clean, mediaType, (payload) =>
+      mapComicVineResults(payload, clean),
+    );
+  }
+
+  if (mediaType === 'movie' || mediaType === 'tv') {
+    const tmdbKey = SettingsService.getTmdbApiKey();
+    if (!tmdbKey) {
+      return fallbackResponse(
+        source,
+        clean,
+        mediaType,
+        'No TMDB API key configured. Add one in Settings for live Movie & TV lookups — showing fallback results.',
+        'No TMDB API key configured. Add one in Settings for live Movie & TV lookups.',
+      );
+    }
+
+    const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
+    const baseUrl = `${TMDB_BASE_URL}/${endpoint}?api_key=${encodeURIComponent(tmdbKey)}&query=${encodeURIComponent(clean)}`;
+    const year = options?.year;
+    if (year !== undefined && Number.isFinite(year)) {
+      const yearParam = mediaType === 'movie' ? 'year' : 'first_air_date_year';
+      const yearUrl = `${baseUrl}&${yearParam}=${encodeURIComponent(String(Math.trunc(year)))}`;
+      const yearResponse = await fetchLiveOrFallback<TmdbSearchPayload>(
+        source,
+        yearUrl,
+        clean,
+        mediaType,
+        (payload) => mapTmdbResults(payload, clean, mediaType),
+      );
+      if (yearResponse.mode !== 'live' || yearResponse.candidates.length > 0) {
+        return yearResponse;
+      }
+    }
+
+    return fetchLiveOrFallback<TmdbSearchPayload>(source, baseUrl, clean, mediaType, (payload) =>
+      mapTmdbResults(payload, clean, mediaType),
+    );
+  }
+
+  if (mediaType === 'book') {
+    const url = `${OPEN_LIBRARY_BASE_URL}/search.json?q=${encodeURIComponent(clean)}&limit=8`;
+    return fetchLiveOrFallback<OpenLibrarySearchPayload>(source, url, clean, mediaType, (payload) =>
+      mapOpenLibraryResults(payload, clean),
+    );
+  }
+
+  // music (MusicBrainz)
+  const url = `${MUSICBRAINZ_BASE_URL}/ws/2/release-group?query=${encodeURIComponent(clean)}&fmt=json&limit=8`;
+  return fetchLiveOrFallback<MusicBrainzSearchPayload>(source, url, clean, mediaType, (payload) =>
+    mapMusicBrainzResults(payload, clean),
+  );
+}
+
 /**
  * Direct-from-browser Metadata Source adapter (Open Library, MusicBrainz, Wikidata,
  * optional TMDB/Comic Vine keys, and demo-mode fallback catalog when unconfigured/unreachable).
@@ -139,149 +288,40 @@ export const MetadataSourceService = {
     mediaType?: MediaType,
     options?: MetadataSearchOptions,
   ): Promise<MetadataSearchResponse> {
-    const clean = query.trim();
+    const variants = buildSearchQueryVariants(query);
 
     if (!mediaType) {
-      return fallbackResponse('TMDB', clean, undefined);
+      return fallbackResponse('TMDB', variants[0] ?? '', undefined);
     }
 
     const source = MEDIA_TYPE_META[mediaType].source;
-    if (!clean) {
-      return fallbackResponse(source, clean, mediaType);
+    if (variants.length === 0) {
+      return fallbackResponse(source, '', mediaType);
     }
 
-    if (mediaType === 'game') {
-      try {
-        const searchUrl = `${WIKIDATA_API_URL}?action=wbsearchentities&format=json&origin=*&language=en&type=item&limit=12&search=${encodeURIComponent(clean)}`;
-        const searchPayload = await fetchJsonWithTimeout<WikidataSearchPayload>(searchUrl, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-        });
-        const candidateIds = (searchPayload.search ?? [])
-          .map((item) => item.id?.trim())
-          .filter((id): id is string => Boolean(id));
+    let bestResponse: MetadataSearchResponse | undefined;
+    let bestScore = -1;
 
-        if (candidateIds.length === 0) {
-          return {
-            source,
-            mode: 'live',
-            candidates: [],
-          };
-        }
+    for (const variant of variants) {
+      const response = await executeSearchOnce(variant, mediaType, options);
+      const topScore = getTopCandidateScore(variant, response.candidates);
 
-        const entitiesUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels|descriptions|claims&languages=en&ids=${encodeURIComponent(candidateIds.join('|'))}`;
-        const entitiesPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(entitiesUrl, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-        });
+      if (bestResponse === undefined || topScore > bestScore) {
+        bestResponse = response;
+        bestScore = topScore;
+      }
 
-        const gameEntities: WikidataEntity[] = candidateIds
-          .map((id) => entitiesPayload.entities?.[id])
-          .filter((entity): entity is WikidataEntity => Boolean(entity && isWikidataVideoGameEntity(entity)));
-
-        if (gameEntities.length === 0) {
-          return {
-            source,
-            mode: 'live',
-            candidates: [],
-          };
-        }
-
-        const labelIds = collectWikidataLabelIds(gameEntities);
-        let labelMap: Record<string, string> = {};
-        if (labelIds.length > 0) {
-          const labelsUrl = `${WIKIDATA_API_URL}?action=wbgetentities&format=json&origin=*&props=labels&languages=en&ids=${encodeURIComponent(labelIds.join('|'))}`;
-          const labelsPayload = await fetchJsonWithTimeout<WikidataEntitiesPayload>(labelsUrl, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-          });
-          labelMap = extractWikidataLabelMap(labelsPayload);
-        }
-
-        return {
-          source,
-          mode: 'live',
-          candidates: mapWikidataGameResults(gameEntities, labelMap, clean, options?.year),
-        };
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : 'network error';
-        const errorStatus = err instanceof HttpStatusError ? err.status : undefined;
-        return fallbackResponse(
-          source,
-          clean,
-          mediaType,
-          `${source} lookup failed (${reason}). Showing fallback results.`,
-          `${source} lookup failed (${reason}).`,
-          errorStatus,
-        );
+      if (
+        response.mode !== 'live' ||
+        response.errorStatus === 401 ||
+        response.errorStatus === 403 ||
+        topScore >= AUTO_MATCH_REVIEW_THRESHOLD
+      ) {
+        break;
       }
     }
 
-    if (mediaType === 'comic') {
-      const comicVineKey = SettingsService.getComicVineApiKey();
-      if (!comicVineKey) {
-        return fallbackResponse(
-          source,
-          clean,
-          mediaType,
-          'No Comic Vine API key configured. Add one in Settings for live lookups — showing fallback catalog results.',
-          'No Comic Vine API key configured. Add one in Settings for live lookups.',
-        );
-      }
-
-      const url = `${COMIC_VINE_BASE_URL}/search/?api_key=${encodeURIComponent(comicVineKey)}&format=json&resources=volume&query=${encodeURIComponent(clean)}&limit=8`;
-      return fetchLiveOrFallback<ComicVineSearchPayload>(source, url, clean, mediaType, (payload) =>
-        mapComicVineResults(payload, clean),
-      );
-    }
-
-    if (mediaType === 'movie' || mediaType === 'tv') {
-      const tmdbKey = SettingsService.getTmdbApiKey();
-      if (!tmdbKey) {
-        return fallbackResponse(
-          source,
-          clean,
-          mediaType,
-          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups — showing fallback results.',
-          'No TMDB API key configured. Add one in Settings for live Movie & TV lookups.',
-        );
-      }
-
-      const endpoint = mediaType === 'movie' ? 'search/movie' : 'search/tv';
-      const baseUrl = `${TMDB_BASE_URL}/${endpoint}?api_key=${encodeURIComponent(tmdbKey)}&query=${encodeURIComponent(clean)}`;
-      const year = options?.year;
-      if (year !== undefined && Number.isFinite(year)) {
-        const yearParam = mediaType === 'movie' ? 'year' : 'first_air_date_year';
-        const yearUrl = `${baseUrl}&${yearParam}=${encodeURIComponent(String(Math.trunc(year)))}`;
-        const yearResponse = await fetchLiveOrFallback<TmdbSearchPayload>(
-          source,
-          yearUrl,
-          clean,
-          mediaType,
-          (payload) => mapTmdbResults(payload, clean, mediaType),
-        );
-        if (yearResponse.mode !== 'live' || yearResponse.candidates.length > 0) {
-          return yearResponse;
-        }
-      }
-
-      return fetchLiveOrFallback<TmdbSearchPayload>(source, baseUrl, clean, mediaType, (payload) =>
-        mapTmdbResults(payload, clean, mediaType),
-      );
-    }
-
-    if (mediaType === 'book') {
-      const url = `${OPEN_LIBRARY_BASE_URL}/search.json?q=${encodeURIComponent(clean)}&limit=8`;
-      return fetchLiveOrFallback<OpenLibrarySearchPayload>(source, url, clean, mediaType, (payload) =>
-        mapOpenLibraryResults(payload, clean),
-      );
-    }
-
-    // music (MusicBrainz)
-    const url = `${MUSICBRAINZ_BASE_URL}/ws/2/release-group?query=${encodeURIComponent(clean)}&fmt=json&limit=8`;
-    return fetchLiveOrFallback<MusicBrainzSearchPayload>(source, url, clean, mediaType, (payload) =>
-      mapMusicBrainzResults(payload, clean),
-    );
+    return bestResponse!;
   },
 
   async enrichCandidate(

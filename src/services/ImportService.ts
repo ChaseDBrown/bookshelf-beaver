@@ -17,6 +17,8 @@ import { MOCK_METADATA_CATALOG } from '../data/seed';
 import {
   AUTO_MATCH_REVIEW_THRESHOLD,
   evaluateAutoMatch,
+  normalizeForMatch,
+  normalizeInvertedArticle,
 } from '../domain/metadata';
 import { assembleTitle, expandAllSeasonsHoldings } from '../domain/title';
 import { generateId } from './id';
@@ -301,7 +303,7 @@ function splitCsvLine(line: string): string[] {
 }
 
 function normalizeTitleKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return normalizeForMatch(value);
 }
 
 function attachDuplicateDetection(
@@ -317,14 +319,15 @@ function attachDuplicateDetection(
 ): ImportDraftRow[] {
   const allowFallbackMatches = SettingsService.isDemoMode();
   return rows.map((row) => {
-    const rowKey = normalizeTitleKey(row.title);
+    const title = normalizeInvertedArticle(row.title);
+    const rowKey = normalizeTitleKey(title);
     const existing = existingTitles.find(
       (t) => t.mediaType === row.mediaType && normalizeTitleKey(t.title) === rowKey,
     );
     const evaluation =
       existing || !allowFallbackMatches
         ? undefined
-        : evaluateAutoMatch(row.title, MOCK_METADATA_CATALOG, {
+        : evaluateAutoMatch(title, MOCK_METADATA_CATALOG, {
             mediaType: row.mediaType,
             year: row.year,
             rescore: true,
@@ -332,6 +335,7 @@ function attachDuplicateDetection(
 
     return {
       ...row,
+      title,
       existingTitleId: existing?.id,
       existingTitleName: existing?.title,
       resolution: existing ? 'attach_holding' : 'create_new',

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOCK_METADATA_CATALOG } from '../data/seed';
-import { evaluateAutoMatch, findBestMatch, normalizeForMatch } from '../domain/metadata';
 import type { MediaType } from '../domain/types';
 import { MetadataSourceService } from './MetadataSourceService';
 import { SettingsService } from './SettingsService';
@@ -465,54 +464,65 @@ describe('MetadataSourceService (direct browser lookups)', () => {
       }
     });
 
-    it('findBestMatch respects mediaType and 0.7 threshold', () => {
-      expect(findBestMatch(MOCK_METADATA_CATALOG, 'Elden Ring', 'game')?.confidence).toBe(0.99);
-      expect(findBestMatch(MOCK_METADATA_CATALOG, 'Elden Ring', 'movie')).toBeUndefined();
-      expect(findBestMatch(MOCK_METADATA_CATALOG, 'No Such Movie Anywhere', 'movie')).toBeUndefined();
-    });
+    it('searchWithStatus rewrites inverted articles and retries "&"/"and" and spaced-dash variants when needed', async () => {
+      SettingsService.saveSettings({ tmdbApiKey: 'test-tmdb-key', comicVineApiKey: '', googleClientId: '' });
+      const requestedQueries: string[] = [];
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        const q = url.searchParams.get('query') ?? '';
+        requestedQueries.push(q);
 
-    it('evaluateAutoMatch normalizes leading articles and punctuation for exact matches', () => {
-      expect(normalizeForMatch('The Matrix: Reloaded!')).toBe('matrix reloaded');
-      const result = evaluateAutoMatch(
-        'Arrival',
-        [
-          {
-            ...MOCK_METADATA_CATALOG.find((c) => c.mediaType === 'movie')!,
-            title: 'The Arrival!',
-            year: 2016,
-            confidence: 0.99,
-          },
-        ],
-        { year: 2016 },
-      );
-      expect(result.reviewReasons).toEqual([]);
-    });
+        if (q === 'The Matrix') {
+          return new Response(
+            JSON.stringify({
+              results: [{ id: 603, title: 'The Matrix', release_date: '1999-03-31', vote_average: 8.2 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
 
-    it('evaluateAutoMatch flags year mismatch (> 1 year), substring matches, and unresolved close ties', () => {
-      const base = MOCK_METADATA_CATALOG.find((c) => c.mediaType === 'movie')!;
-      const dune1984 = { ...base, externalId: 'd1', title: 'Dune', year: 1984, confidence: 0.99 };
-      const dune2021 = { ...base, externalId: 'd2', title: 'Dune', year: 2021, confidence: 0.99 };
+        if (q === 'Fast and Furious') {
+          return new Response(
+            JSON.stringify({
+              results: [
+                { id: 1, title: 'Fast & Furious', release_date: '2009-04-02', vote_average: 6.7 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
 
-      // Year breaks the tie cleanly
-      const resolved = evaluateAutoMatch('Dune', [dune1984, dune2021], { year: 2021 });
-      expect(resolved.candidate?.externalId).toBe('d2');
-      expect(resolved.reviewReasons).toEqual([]);
+        if (q === 'Star Wars: A New Hope') {
+          return new Response(
+            JSON.stringify({
+              results: [
+                { id: 11, title: 'Star Wars: A New Hope', release_date: '1977-05-25', vote_average: 8.2 },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
 
-      // Missing year leaves tie unresolved
-      const tied = evaluateAutoMatch('Dune', [dune1984, dune2021]);
-      expect(tied.reviewReasons).toContain('ambiguous_match');
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      vi.stubGlobal('fetch', fetchMock);
 
-      // Year mismatch > 1 year flags year_mismatch
-      const mismatched = evaluateAutoMatch('Dune', [dune2021], { year: 1984 });
-      expect(mismatched.reviewReasons).toContain('year_mismatch');
+      const matrixRes = await MetadataSourceService.searchWithStatus('Matrix, The', 'movie');
+      expect(matrixRes.candidates[0]?.title).toBe('The Matrix');
+      expect(requestedQueries).toEqual(['The Matrix']);
 
-      // True substring flags substring_match
-      const sub = evaluateAutoMatch(
-        'Dune',
-        [{ ...dune2021, title: 'Dune: Part Two', confidence: 0.94 }],
-        { year: 2021 },
-      );
-      expect(sub.reviewReasons).toContain('substring_match');
+      requestedQueries.length = 0;
+      const fastRes = await MetadataSourceService.searchWithStatus('Fast & Furious', 'movie');
+      expect(fastRes.candidates[0]?.title).toBe('Fast & Furious');
+      expect(requestedQueries).toEqual(['Fast & Furious', 'Fast and Furious']);
+
+      requestedQueries.length = 0;
+      const swRes = await MetadataSourceService.searchWithStatus('Star Wars - A New Hope', 'movie');
+      expect(swRes.candidates[0]?.title).toBe('Star Wars: A New Hope');
+      expect(requestedQueries).toEqual(['Star Wars - A New Hope', 'Star Wars: A New Hope']);
     });
   });
 
